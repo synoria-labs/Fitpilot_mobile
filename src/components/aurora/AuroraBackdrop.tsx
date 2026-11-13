@@ -52,7 +52,8 @@ type GlowProps = {
   still: boolean;
 };
 
-const AuroraGlow = ({ color, size, left, top, strength, duration, still }: GlowProps) => {
+/** One drifting glow of colour; a backdrop layers a few of them. */
+export const AuroraGlow = ({ color, size, left, top, strength, duration, still }: GlowProps) => {
   const gradientId = toSvgId(useId());
   const progress = useSharedValue(0);
 

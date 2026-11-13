@@ -106,6 +106,8 @@ type MovementDraftValues = {
 
 export type WorkoutExecutionDraftOptions = {
   strengthPrefillStrategy?: 'none' | 'previousCompletedSet';
+  /** Without an explicit set, open the exercise on its first set still to log instead of the first. */
+  resumePendingSet?: boolean;
 };
 
 export type WorkoutCardioBlockInput = {
@@ -174,6 +176,10 @@ export const isMovementExecutionDraft = (
 
 export const getExecutionKeyString = (key: WorkoutExecutionKey) => `${key.dayExerciseId}:${key.setNumber}`;
 
+/** How an exercise is executed and logged: as mobility or plyometric blocks, cardio blocks or sets. */
+export const getExecutionKind = (dayExercise: DayExercise | undefined): WorkoutExecutionDraft['kind'] =>
+  isMovementExercise(dayExercise) ? 'movement' : isCardioExercise(dayExercise) ? 'cardio' : 'strength';
+
 export const getExerciseEffortDefault = (dayExercise?: DayExercise): number | null => {
   if (!shouldShowStrengthEffort(dayExercise) || dayExercise?.effort_value == null) {
     return null;
@@ -210,6 +216,33 @@ export const getExerciseTargetSetNumber = (
   }
 
   return 1;
+};
+
+/** Whether a set or block of the exercise already has a record. */
+export const isExecutionLogged = (
+  dayExercise: DayExercise | undefined,
+  progress: ExerciseProgress | undefined,
+  setNumber: number,
+): boolean => {
+  const kind = getExecutionKind(dayExercise);
+  if (kind === 'movement') {
+    return hasCompletedMovementExecution(progress, setNumber);
+  }
+  if (kind === 'cardio') {
+    return hasCompletedCardioExecution(progress, setNumber);
+  }
+  return (progress?.sets_data ?? []).some((setGroup) => setGroup.set_number === setNumber);
+};
+
+/** Where work on an exercise resumes: its first set without a record, or the last once all have one. */
+export const getResumeSetNumber = (dayExercise?: DayExercise, progress?: ExerciseProgress): number => {
+  const lastSetNumber = getExerciseTargetSetNumber(dayExercise, progress, Number.MAX_SAFE_INTEGER);
+  for (let setNumber = 1; setNumber <= lastSetNumber; setNumber += 1) {
+    if (!isExecutionLogged(dayExercise, progress, setNumber)) {
+      return setNumber;
+    }
+  }
+  return lastSetNumber;
 };
 
 const cloneSegmentDraft = (segment: WorkoutSetSegmentDraft, segmentIndex: number): WorkoutSetSegmentDraft => ({
@@ -405,13 +438,17 @@ export const createWorkoutExecutionDraft = (
     return null;
   }
 
-  const currentSetNumber = getExerciseTargetSetNumber(dayExercise, currentProgress, target?.setNumber);
+  const currentSetNumber =
+    target?.setNumber == null && options?.resumePendingSet
+      ? getResumeSetNumber(dayExercise, currentProgress)
+      : getExerciseTargetSetNumber(dayExercise, currentProgress, target?.setNumber);
   const key = {
     dayExerciseId: currentProgress.day_exercise_id,
     setNumber: currentSetNumber,
   };
+  const kind = getExecutionKind(dayExercise);
 
-  if (isMovementExercise(dayExercise)) {
+  if (kind === 'movement') {
     const movementDefaults = getMovementDraftValues(dayExercise, currentProgress, currentSetNumber);
     return {
       kind: 'movement',
@@ -427,7 +464,7 @@ export const createWorkoutExecutionDraft = (
     };
   }
 
-  if (isCardioExercise(dayExercise)) {
+  if (kind === 'cardio') {
     const cardioDefaults = getCardioDraftValues(dayExercise, currentProgress, currentSetNumber);
     return {
       kind: 'cardio',

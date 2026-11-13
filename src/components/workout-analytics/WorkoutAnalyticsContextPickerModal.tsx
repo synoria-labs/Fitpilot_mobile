@@ -1,28 +1,33 @@
-import React from 'react';
-import {
-  Modal,
-  Pressable,
-  SectionList,
-  StyleSheet,
-  Text,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import React, { useEffect } from 'react';
+import { Pressable, SectionList, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { borderRadius, fontSize, spacing } from '../../constants/colors';
-import { useAppTheme, useThemedStyles, type AppTheme } from '../../theme';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, {
+  cancelAnimation,
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withDelay,
+  withRepeat,
+  withTiming,
+} from 'react-native-reanimated';
+import { auroraFont, useAurora } from '../../theme/aurora';
 import type {
   HistoricalWorkoutAnalyticsScopeKind,
   WorkoutAnalyticsContextItem,
   WorkoutAnalyticsContextPickerSection,
 } from '../../utils/workoutAnalyticsContext';
-import { formatLocalDate } from '../../utils/date';
+import { formatLocalShortDateRange } from '../../utils/date';
+import { AuroraSectionLabel, AuroraSheet, AuroraSheetHeader, IconBadge } from '../aurora';
 
 interface WorkoutAnalyticsContextPickerModalProps {
   visible: boolean;
   scopeKind: HistoricalWorkoutAnalyticsScopeKind;
   sections: WorkoutAnalyticsContextPickerSection[];
   selectedId: string | null;
+  /** The week, block or programme under way today; it carries the «En curso» tag. */
+  currentId?: string | null;
   isLoading?: boolean;
   errorMessage?: string | null;
   onClose: () => void;
@@ -30,259 +35,314 @@ interface WorkoutAnalyticsContextPickerModalProps {
   onSelect: (item: WorkoutAnalyticsContextItem) => void;
 }
 
-const getScopeTitle = (scopeKind: HistoricalWorkoutAnalyticsScopeKind) => {
-  if (scopeKind === 'program') {
-    return 'Seleccionar programa';
-  }
-
-  if (scopeKind === 'mesocycle') {
-    return 'Seleccionar bloque';
-  }
-
-  return 'Seleccionar microciclo';
+const SCOPE_TITLES: Record<HistoricalWorkoutAnalyticsScopeKind, string> = {
+  program: 'Seleccionar programa',
+  mesocycle: 'Seleccionar bloque',
+  microcycle: 'Seleccionar microciclo',
 };
 
-const formatDateRange = (startDate?: string | null, endDate?: string | null) => {
-  if (!startDate && !endDate) {
-    return 'Sin rango disponible';
-  }
+/** A row of the list still on its way: three bars that breathe, each a beat after the last. */
+const SkeletonRow = ({ index }: { index: number }) => {
+  const aurora = useAurora();
+  const reduceMotion = useReducedMotion();
+  const pulse = useSharedValue(0.55);
 
-  if (startDate && endDate) {
-    return `${formatLocalDate(startDate, { day: 'numeric', month: 'short' })} - ${formatLocalDate(endDate, {
-      day: 'numeric',
-      month: 'short',
-    })}`;
-  }
+  useEffect(() => {
+    if (reduceMotion) {
+      pulse.value = 0.8;
+      return undefined;
+    }
+    pulse.value = withDelay(
+      index * 120,
+      withRepeat(withTiming(1, { duration: 700, easing: Easing.inOut(Easing.ease) }), -1, true),
+    );
+    return () => cancelAnimation(pulse);
+  }, [index, pulse, reduceMotion]);
 
-  return formatLocalDate(startDate ?? endDate ?? '', { day: 'numeric', month: 'short' });
+  const style = useAnimatedStyle(() => ({ opacity: pulse.value }));
+
+  return (
+    <Animated.View
+      style={[styles.skeleton, { backgroundColor: aurora.surface2, borderColor: aurora.border }, style]}
+    >
+      <View style={[styles.skeletonBar, styles.skeletonTitle, { backgroundColor: aurora.surface3 }]} />
+      <View style={[styles.skeletonBar, styles.skeletonSubtitle, { backgroundColor: aurora.surface3 }]} />
+      <View style={[styles.skeletonBar, styles.skeletonDates, { backgroundColor: aurora.surface3 }]} />
+    </Animated.View>
+  );
 };
 
+/** Hoja para saltar a cualquier semana, bloque o programa del historial. */
 export const WorkoutAnalyticsContextPickerModal: React.FC<WorkoutAnalyticsContextPickerModalProps> = ({
   visible,
   scopeKind,
   sections,
   selectedId,
+  currentId = null,
   isLoading = false,
   errorMessage,
   onClose,
   onRetry,
   onSelect,
 }) => {
-  const { theme } = useAppTheme();
-  const styles = useThemedStyles(createStyles);
+  const aurora = useAurora();
+  const blue = aurora.tones.blue;
+  const rose = aurora.tones.rose;
+  const hasItems = sections.some((section) => section.data.length > 0);
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.card} onPress={(event) => event.stopPropagation()}>
-          <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              <Text style={styles.title}>{getScopeTitle(scopeKind)}</Text>
-              <Text style={styles.subtitle}>
-                Salta a cualquier contexto histórico visible del cliente.
-              </Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <Ionicons name="close" size={20} color={theme.colors.icon} />
-            </TouchableOpacity>
-          </View>
+    <AuroraSheet visible={visible} onClose={onClose} topInset={118} accessibilityLabel={SCOPE_TITLES[scopeKind]}>
+      <AuroraSheetHeader
+        title={SCOPE_TITLES[scopeKind]}
+        subtitle="Salta a cualquier semana, bloque o programa de tu historial."
+        onClose={onClose}
+      />
 
-          {errorMessage ? (
-            <View style={styles.errorBanner}>
-              <Text style={styles.errorBannerText}>{errorMessage}</Text>
-              {onRetry ? (
-                <TouchableOpacity style={styles.retryButton} activeOpacity={0.86} onPress={onRetry}>
-                  <Text style={styles.retryButtonText}>Reintentar</Text>
-                </TouchableOpacity>
-              ) : null}
-            </View>
+      {errorMessage ? (
+        <View accessibilityRole="alert" style={[styles.error, { backgroundColor: rose.soft, borderColor: rose.line }]}>
+          <Ionicons name="alert-circle-outline" size={18} color={rose.ink} />
+          <Text style={[styles.errorText, auroraFont('bold'), { color: rose.ink }]}>{errorMessage}</Text>
+          {onRetry ? (
+            <Pressable
+              accessibilityRole="button"
+              onPress={onRetry}
+              style={({ pressed }) => [
+                styles.retry,
+                { backgroundColor: rose.ink, transform: [{ scale: pressed ? 0.96 : 1 }] },
+              ]}
+            >
+              <Text style={[styles.retryText, auroraFont('extrabold'), { color: aurora.surface }]}>Reintentar</Text>
+            </Pressable>
           ) : null}
+        </View>
+      ) : null}
 
-          <SectionList
-            sections={sections}
-            keyExtractor={(item) => item.id}
-            style={styles.list}
-            contentContainerStyle={styles.listContent}
-            stickySectionHeadersEnabled={false}
-            showsVerticalScrollIndicator={false}
-            ListEmptyComponent={
-              <View style={styles.emptyWrap}>
-                <Text style={styles.emptyText}>
-                  {isLoading ? 'Cargando historial...' : 'No hay contextos históricos disponibles.'}
+      <SectionList
+        sections={hasItems ? sections : []}
+        keyExtractor={(item) => item.id}
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        stickySectionHeadersEnabled={false}
+        showsVerticalScrollIndicator={false}
+        ListEmptyComponent={
+          isLoading ? (
+            <View accessibilityRole="progressbar" accessibilityLabel="Cargando historial">
+              <Text style={[styles.loadingText, auroraFont('bold'), { color: aurora.faint }]}>
+                Cargando historial...
+              </Text>
+              {[0, 1, 2, 3].map((index) => (
+                <SkeletonRow key={index} index={index} />
+              ))}
+            </View>
+          ) : (
+            <View style={styles.empty}>
+              <IconBadge icon="time-outline" tone="blue" size={56} />
+              <Text style={[styles.emptyTitle, auroraFont('extrabold'), { color: aurora.text }]}>
+                No hay contextos históricos disponibles.
+              </Text>
+              {errorMessage ? null : (
+                <Text style={[styles.emptyHint, auroraFont('medium'), { color: aurora.muted }]}>
+                  Aparecerán aquí cuando termines tu primer microciclo.
                 </Text>
-              </View>
-            }
-            renderSectionHeader={({ section }) => (
-              <View style={styles.sectionHeader}>
-                <Text style={styles.sectionHeaderText}>{section.title}</Text>
-              </View>
-            )}
-            renderItem={({ item }) => {
-              const isSelected = item.id === selectedId;
+              )}
+            </View>
+          )
+        }
+        renderSectionHeader={({ section }) => (
+          <AuroraSectionLabel style={styles.sectionLabel}>{section.title}</AuroraSectionLabel>
+        )}
+        renderItem={({ item }) => {
+          const isSelected = item.id === selectedId;
+          const isCurrent = item.id === currentId;
+          const dates = formatLocalShortDateRange(item.startDate, item.endDate) || 'Sin fechas';
 
-              return (
-                <TouchableOpacity
-                  style={[styles.itemRow, isSelected ? styles.itemRowSelected : null]}
-                  activeOpacity={0.86}
-                  onPress={() => onSelect(item)}
-                >
-                  <View style={styles.itemCopy}>
-                    <Text style={styles.itemTitle}>{item.title}</Text>
-                    <Text style={styles.itemSubtitle}>{item.subtitle}</Text>
-                    <Text style={styles.itemDate}>{formatDateRange(item.startDate, item.endDate)}</Text>
-                  </View>
+          return (
+            <Pressable
+              accessibilityRole="radio"
+              accessibilityState={{ checked: isSelected }}
+              accessibilityLabel={`${item.title}${isCurrent ? ', en curso' : ''}. ${item.subtitle}. ${dates}`}
+              onPress={() => onSelect(item)}
+              style={({ pressed }) => [
+                styles.item,
+                isSelected
+                  ? { backgroundColor: blue.soft, borderColor: blue.line }
+                  : { backgroundColor: aurora.surface2, borderColor: aurora.border },
+                { transform: [{ scale: pressed ? 0.985 : 1 }] },
+              ]}
+            >
+              <View style={styles.itemCopy}>
+                <View style={styles.itemTitleRow}>
+                  <Text numberOfLines={1} style={[styles.itemTitle, auroraFont('extrabold'), { color: aurora.text }]}>
+                    {item.title}
+                  </Text>
+                  {isCurrent ? (
+                    <View style={[styles.currentTag, { backgroundColor: blue.soft }]}>
+                      <Text style={[styles.currentTagText, auroraFont('extrabold'), { color: blue.ink }]}>En curso</Text>
+                    </View>
+                  ) : null}
+                </View>
+                <Text numberOfLines={1} style={[styles.itemSubtitle, auroraFont('medium'), { color: aurora.muted }]}>
+                  {item.subtitle}
+                </Text>
+                <Text style={[styles.itemDates, auroraFont('bold'), { color: aurora.faint }]}>{dates}</Text>
+              </View>
 
-                  {isSelected ? (
-                    <Ionicons name="checkmark-circle" size={20} color={theme.colors.primary} />
-                  ) : (
-                    <Ionicons name="chevron-forward" size={18} color={theme.colors.iconMuted} />
-                  )}
-                </TouchableOpacity>
-              );
-            }}
-          />
-        </Pressable>
-      </Pressable>
-    </Modal>
+              {isSelected ? (
+                <LinearGradient colors={blue.gradient} start={{ x: 0, y: 0 }} end={{ x: 1, y: 1 }} style={styles.mark}>
+                  <Ionicons name="checkmark" size={16} color={aurora.onTone} />
+                </LinearGradient>
+              ) : (
+                <View style={styles.mark}>
+                  <Ionicons name="chevron-forward" size={16} color={aurora.faint} />
+                </View>
+              )}
+            </Pressable>
+          );
+        }}
+      />
+    </AuroraSheet>
   );
 };
 
-const createStyles = (theme: AppTheme) =>
-  StyleSheet.create({
-    overlay: {
-      flex: 1,
-      backgroundColor: theme.colors.overlay,
-      justifyContent: 'flex-end',
-    },
-    card: {
-      maxHeight: '86%',
-      backgroundColor: theme.colors.surface,
-      borderTopLeftRadius: borderRadius.xl,
-      borderTopRightRadius: borderRadius.xl,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.lg,
-      paddingBottom: spacing.xl,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
-    headerCopy: {
-      flex: 1,
-    },
-    title: {
-      fontSize: fontSize.xl,
-      fontWeight: '800',
-      color: theme.colors.textPrimary,
-    },
-    subtitle: {
-      marginTop: spacing.xs,
-      fontSize: fontSize.sm,
-      lineHeight: 20,
-      color: theme.colors.textMuted,
-    },
-    closeButton: {
-      width: 32,
-      height: 32,
-      borderRadius: 16,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceAlt,
-    },
-    errorBanner: {
-      marginTop: spacing.md,
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.isDark ? 'rgba(251, 191, 36, 0.12)' : '#fef3c7',
-      borderWidth: 1,
-      borderColor: theme.isDark ? 'rgba(251, 191, 36, 0.24)' : '#fde68a',
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-    },
-    errorBannerText: {
-      flex: 1,
-      fontSize: fontSize.sm,
-      color: theme.colors.textSecondary,
-    },
-    retryButton: {
-      borderRadius: borderRadius.full,
-      backgroundColor: theme.colors.surface,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    retryButtonText: {
-      fontSize: fontSize.xs,
-      fontWeight: '700',
-      color: theme.colors.primary,
-    },
-    list: {
-      marginTop: spacing.md,
-    },
-    listContent: {
-      gap: spacing.md,
-      paddingBottom: spacing.md,
-    },
-    sectionHeader: {
-      paddingBottom: spacing.xs,
-      paddingTop: spacing.sm,
-    },
-    sectionHeaderText: {
-      fontSize: fontSize.xs,
-      fontWeight: '800',
-      color: theme.colors.textMuted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-    },
-    itemRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.colors.surfaceAlt,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.md,
-      marginBottom: spacing.sm,
-    },
-    itemRowSelected: {
-      borderColor: `${theme.colors.primary}30`,
-      backgroundColor: `${theme.colors.primary}12`,
-    },
-    itemCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    itemTitle: {
-      fontSize: fontSize.base,
-      fontWeight: '800',
-      color: theme.colors.textPrimary,
-    },
-    itemSubtitle: {
-      fontSize: fontSize.sm,
-      color: theme.colors.textSecondary,
-    },
-    itemDate: {
-      fontSize: fontSize.xs,
-      fontWeight: '700',
-      color: theme.colors.textMuted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
-    },
-    emptyWrap: {
-      alignItems: 'center',
-      justifyContent: 'center',
-      paddingVertical: spacing.xl,
-    },
-    emptyText: {
-      fontSize: fontSize.sm,
-      color: theme.colors.textMuted,
-      textAlign: 'center',
-    },
-  });
+const styles = StyleSheet.create({
+  error: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 14,
+    marginHorizontal: 18,
+    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  retry: {
+    height: 40,
+    justifyContent: 'center',
+    paddingHorizontal: 14,
+    borderRadius: 12,
+  },
+  retryText: {
+    fontSize: 13,
+  },
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    paddingTop: 6,
+    paddingHorizontal: 18,
+    paddingBottom: 18,
+  },
+  sectionLabel: {
+    marginTop: 18,
+    marginBottom: 8,
+    marginHorizontal: 2,
+  },
+  item: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    marginBottom: 6,
+    paddingVertical: 12,
+    paddingLeft: 14,
+    paddingRight: 12,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  itemCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  itemTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  itemTitle: {
+    flexShrink: 1,
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  currentTag: {
+    height: 20,
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    borderRadius: 999,
+  },
+  currentTagText: {
+    fontSize: 10.5,
+    letterSpacing: 0.6,
+    textTransform: 'uppercase',
+  },
+  itemSubtitle: {
+    marginTop: 2,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  itemDates: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  mark: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  loadingText: {
+    marginTop: 14,
+    marginBottom: 4,
+    fontSize: 12.5,
+  },
+  skeleton: {
+    marginTop: 6,
+    padding: 14,
+    borderRadius: 18,
+    borderWidth: 1,
+  },
+  skeletonBar: {
+    borderRadius: 6,
+  },
+  skeletonTitle: {
+    width: '46%',
+    height: 13,
+  },
+  skeletonSubtitle: {
+    width: '70%',
+    height: 11,
+    marginTop: 9,
+  },
+  skeletonDates: {
+    width: '32%',
+    height: 11,
+    marginTop: 7,
+  },
+  empty: {
+    alignItems: 'center',
+    marginTop: 40,
+  },
+  emptyTitle: {
+    marginTop: 14,
+    fontSize: 15,
+    lineHeight: 20,
+    textAlign: 'center',
+  },
+  emptyHint: {
+    maxWidth: 270,
+    marginTop: 4,
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+});
 
 export default WorkoutAnalyticsContextPickerModal;

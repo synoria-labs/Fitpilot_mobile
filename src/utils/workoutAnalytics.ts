@@ -72,6 +72,10 @@ export const formatVolumeKg = (value: number) => `${formatInteger(value)} kg`;
 /** Volumen en toneladas con un decimal: 6300 kg → «6.3 t». */
 export const formatTons = (kilograms: number) => `${formatDecimal(kilograms / 1000)} t`;
 
+/** Volumen de un ejercicio o de una serie: en kilos hasta la tonelada, «960 kg», «1.4 t». */
+export const formatVolume = (kilograms: number) =>
+  kilograms >= 1000 ? formatTons(kilograms) : formatVolumeKg(kilograms);
+
 export const formatCalories = (value: number | null | undefined) => {
   if (value == null || Number.isNaN(value)) {
     return '-- cal';
@@ -103,6 +107,9 @@ export const formatDistance = (value: number | null | undefined) => {
 export const buildRepRangeLabel = (minReps: number, maxReps: number | null) =>
   maxReps == null ? `${minReps}+` : `${minReps}-${maxReps}`;
 
+/** A stored range label as it reads on screen, with a proper dash: «8-12» → «8–12». */
+export const formatRepRangeLabel = (label: string) => label.replace(/(\d)\s*-\s*(\d)/, '$1–$2');
+
 export const cloneRepRangeDrafts = (repRanges: RepRangeBucket[]): RepRangeDraft[] =>
   repRanges.map((bucket) => ({
     id: bucket.id,
@@ -111,6 +118,7 @@ export const cloneRepRangeDrafts = (repRanges: RepRangeBucket[]): RepRangeDraft[
     colorToken: bucket.color_token,
   }));
 
+/** What a range being edited reads as: «8–12 reps», «13+ reps» or «Rango inválido». */
 export const buildRepRangeDraftLabel = (draft: RepRangeDraft) => {
   const minReps = Number.parseInt(draft.minReps, 10);
   const maxReps = draft.maxReps.trim() ? Number.parseInt(draft.maxReps, 10) : null;
@@ -123,7 +131,14 @@ export const buildRepRangeDraftLabel = (draft: RepRangeDraft) => {
     return 'Rango inválido';
   }
 
-  return buildRepRangeLabel(minReps, maxReps);
+  return `${formatRepRangeLabel(buildRepRangeLabel(minReps, maxReps))} reps`;
+};
+
+/** Reps a range being edited covers on a scale that ends at `scaleMax`, for the preview bar. */
+export const getRepRangeDraftSpan = (draft: RepRangeDraft, scaleMax: number) => {
+  const minReps = Math.min(scaleMax, Number.parseInt(draft.minReps, 10) || 1);
+  const maxReps = Math.min(scaleMax, Number.parseInt(draft.maxReps, 10) || scaleMax);
+  return Math.max(1, maxReps - minReps + 1);
 };
 
 export const validateRepRangeDrafts = (drafts: RepRangeDraft[]): string | null => {
@@ -140,7 +155,7 @@ export const validateRepRangeDrafts = (drafts: RepRangeDraft[]): string | null =
     const isLast = index === drafts.length - 1;
 
     if (Number.isNaN(minReps) || minReps < 1) {
-      return 'Todos los rangos deben iniciar en 1 o mas.';
+      return 'Todos los rangos deben iniciar en 1 o más.';
     }
 
     if (minReps !== expectedMin) {

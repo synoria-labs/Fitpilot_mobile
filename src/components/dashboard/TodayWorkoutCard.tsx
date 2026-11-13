@@ -10,6 +10,7 @@ import { auroraFont, useAurora } from '../../theme/aurora';
 import type { MicrocycleMode, MuscleVolumeItem, MuscleVolumeResponse } from '../../types';
 import type { ProgramTimelineCardState } from '../../utils/programTimeline';
 import { getTodayDateKey } from '../../utils/date';
+import { estimateSessionMinutes, formatHoursMinutes } from '../../utils/formatters';
 import type { SharedWeeklyCalendarDay } from '../calendar/SharedWeeklyCalendar';
 import type { AuroraIconName } from '../aurora';
 import { BODY_MAP_MUSCLE_PATHS } from './bodyMap/bodyMapAtlas';
@@ -128,13 +129,6 @@ const formatShortDate = (dateKey: string | null, withWeekday = true) => {
   const date = new Date(year, month - 1, day);
   const dayMonth = `${day} ${SHORT_MONTHS[month - 1]}`;
   return withWeekday ? `${SHORT_WEEKDAYS[date.getDay()]} ${dayMonth}` : dayMonth;
-};
-
-const formatDuration = (totalSets: number) => {
-  const estimatedMinutes = Math.round(totalSets * 3);
-  const hours = Math.floor(estimatedMinutes / 60);
-  const minutes = estimatedMinutes % 60;
-  return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
 };
 
 interface TodayWorkoutCardProps {
@@ -475,7 +469,7 @@ export const TodayWorkoutCard: React.FC<TodayWorkoutCardProps> = ({
             </Text>
           </View>
           <Text style={[styles.notchValue, auroraFont('extrabold'), { color: aurora.text }]}>
-            {formatDuration(cardState.trainingDay.total_sets)}
+            {formatHoursMinutes(estimateSessionMinutes(cardState.trainingDay.total_sets))}
           </Text>
         </View>
       ) : null}

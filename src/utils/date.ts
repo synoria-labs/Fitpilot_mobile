@@ -95,6 +95,22 @@ export const toLocalDateKey = (value: LocalDateInput): string | null => {
 
 export const getTodayDateKey = () => toLocalDateKey(new Date()) ?? '';
 
+const HAS_ZONE_REGEX = /(Z|[+-]\d{2}:?\d{2})$/i;
+
+/**
+ * Milliseconds of a server timestamp. The training API stores UTC without a zone
+ * ("2026-11-12T15:30:00"), which `Date` would read as local time, so a missing zone means UTC.
+ */
+export const parseServerTimestamp = (value: string | null | undefined): number | null => {
+  const trimmedValue = value?.trim();
+  if (!trimmedValue) {
+    return null;
+  }
+
+  const milliseconds = Date.parse(HAS_ZONE_REGEX.test(trimmedValue) ? trimmedValue : `${trimmedValue}Z`);
+  return Number.isNaN(milliseconds) ? null : milliseconds;
+};
+
 export const parseLocalDate = (value: LocalDateInput): Date | null => {
   const parts = toLocalDateParts(value);
   if (!parts) {
@@ -145,6 +161,26 @@ export const formatLocalShortWeekday = (
 /** Day and short month without the abbreviation's dot: "28 oct". */
 export const formatLocalShortDate = (value: LocalDateInput, locale: Intl.LocalesArgument = 'es-MX') =>
   formatLocalDate(value, { day: 'numeric', month: 'short' }, locale).replace('.', '');
+
+/**
+ * A span of days as people write it: "26 oct – 1 nov", or "19 – 25 oct" within one month. One
+ * missing end leaves the other; none gives an empty string.
+ */
+export const formatLocalShortDateRange = (
+  start: LocalDateInput,
+  end: LocalDateInput,
+  locale: Intl.LocalesArgument = 'es-MX',
+) => {
+  const startParts = toLocalDateParts(start);
+  const endParts = toLocalDateParts(end);
+
+  if (!startParts || !endParts) {
+    return formatLocalShortDate(startParts ? start : end, locale);
+  }
+
+  const sameMonth = startParts.year === endParts.year && startParts.month === endParts.month;
+  return `${sameMonth ? startParts.day : formatLocalShortDate(start, locale)} – ${formatLocalShortDate(end, locale)}`;
+};
 
 export const addDaysToDateKey = (value: LocalDateInput, days: number) => {
   const parsedDate = parseLocalDate(value);

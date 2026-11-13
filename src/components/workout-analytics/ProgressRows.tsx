@@ -3,8 +3,8 @@ import { Pressable, StyleSheet, Text, View, type StyleProp, type ViewStyle } fro
 import { Ionicons } from '@expo/vector-icons';
 import type { ExerciseTrendSummary, RecentWorkoutHistoryItem } from '../../types';
 import { auroraFont, auroraRadius, useAurora, type AuroraTone } from '../../theme/aurora';
-import { AuroraCard, AuroraPill, Sparkline, type AuroraIconName } from '../aurora';
-import { formatLocalDate, formatLocalShortDate, formatLocalShortWeekday, getLocalDayNumber } from '../../utils/date';
+import { AuroraCard, AuroraDateTile, AuroraPill, Sparkline, type AuroraIconName } from '../aurora';
+import { formatLocalDate, formatLocalShortDate } from '../../utils/date';
 import { formatCount, formatDuration, formatSigned } from '../../utils/formatters';
 import { formatCalories, formatDistance, formatTons, getTrendStatusMeta } from '../../utils/workoutAnalytics';
 import { formatMetricValue, getProfileConfig, getSummaryMetricContext } from '../../utils/analyticsProfiles';
@@ -44,24 +44,23 @@ const describeExercise = (exercise: ExerciseTrendSummary) => {
 export function ProgressExerciseRow({
   exercise,
   onPress,
-  showDetails = false,
+  detail,
 }: {
   exercise: ExerciseTrendSummary;
   onPress: () => void;
-  /** En la lista completa: sesiones y último día, además de la mejor marca. */
-  showDetails?: boolean;
+  /** En la lista completa, junto a la mejor marca: el último día o cuántas sesiones lleva. */
+  detail?: 'last' | 'sessions';
 }) {
   const aurora = useAurora();
   const { label, value, change, isCardio } = describeExercise(exercise);
   const tone = getTrendTone(exercise.trend_status);
-  const details = showDetails
-    ? [
-        formatCount(exercise.sessions_count, 'sesión', 'sesiones'),
-        exercise.last_performed_on ? `última ${formatLocalShortDate(exercise.last_performed_on)}` : null,
-      ]
-        .filter(Boolean)
-        .join(' · ')
-    : null;
+  const extra =
+    detail === 'sessions'
+      ? formatCount(exercise.sessions_count, 'sesión', 'sesiones')
+      : detail === 'last' && exercise.last_performed_on
+        ? `última ${formatLocalShortDate(exercise.last_performed_on)}`
+        : null;
+  const summary = [`${label}: ${value}`, extra].filter(Boolean).join(' · ');
   const lineColor =
     exercise.trend_status === 'rising'
       ? aurora.tones.blue.tone
@@ -72,7 +71,7 @@ export function ProgressExerciseRow({
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={`${exercise.exercise_name}. ${label}: ${value}. ${change}.`}
+      accessibilityLabel={`${exercise.exercise_name}. ${summary}. ${change}.`}
       accessibilityHint="Abre el progreso del ejercicio"
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed ? { backgroundColor: aurora.surface2 } : null]}
@@ -85,19 +84,14 @@ export function ProgressExerciseRow({
           {exercise.exercise_name}
         </Text>
         <Text numberOfLines={1} style={[styles.meta, auroraFont('medium'), { color: aurora.faint }]}>
-          {label}: {value}
+          {summary}
         </Text>
-        {details ? (
-          <Text numberOfLines={1} style={[styles.meta, auroraFont('medium'), { color: aurora.faint }]}>
-            {details}
-          </Text>
-        ) : null}
       </View>
       {exercise.sparkline_points.length > 1 ? (
         <Sparkline
           values={exercise.sparkline_points}
           color={lineColor}
-          width={56}
+          width={50}
           height={24}
           area={false}
           dot={false}
@@ -145,16 +139,21 @@ export const getSessionMetrics = (workout: RecentWorkoutHistoryItem, showDetails
 export function ProgressSessionRow({
   workout,
   onPress,
-  showDetails = false,
+  variant = 'summary',
 }: {
   workout: RecentWorkoutHistoryItem;
   onPress: () => void;
-  /** En el historial completo: calorías de cardio y número de ejercicios. */
-  showDetails?: boolean;
+  /**
+   * `history`: la fila del historial completo, con calorías de cardio y número de ejercicios, y
+   * la sesión en curso resaltada entre las demás.
+   */
+  variant?: 'summary' | 'history';
 }) {
   const aurora = useAurora();
+  const isHistory = variant === 'history';
+  const isLive = isHistory && workout.status === 'in_progress';
   const status = SESSION_STATUS[workout.status] ?? SESSION_STATUS.completed;
-  const metrics = getSessionMetrics(workout, showDetails);
+  const metrics = getSessionMetrics(workout, isHistory);
   const longDate = formatLocalDate(workout.performed_on_date, { weekday: 'long', day: 'numeric', month: 'long' });
 
   return (
@@ -165,14 +164,11 @@ export function ProgressSessionRow({
       onPress={onPress}
       style={({ pressed }) => [styles.row, pressed ? { backgroundColor: aurora.surface2 } : null]}
     >
-      <View style={[styles.dateTile, { backgroundColor: aurora.surface2, borderColor: aurora.border }]}>
-        <Text style={[styles.weekday, auroraFont('extrabold'), { color: aurora.tones.blue.ink }]}>
-          {formatLocalShortWeekday(workout.performed_on_date)}
-        </Text>
-        <Text style={[styles.dayNumber, auroraFont('extrabold'), { color: aurora.text }]}>
-          {getLocalDayNumber(workout.performed_on_date)}
-        </Text>
-      </View>
+      <AuroraDateTile
+        date={workout.performed_on_date}
+        highlighted={isLive}
+        weekdayTone={isHistory && !isLive ? 'slate' : 'blue'}
+      />
       <View style={styles.copy}>
         <Text numberOfLines={1} style={[styles.name, auroraFont('bold'), { color: aurora.text }]}>
           {workout.training_day_name}
@@ -279,24 +275,6 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     columnGap: 10,
     marginTop: 1,
-  },
-  dateTile: {
-    width: 46,
-    height: 50,
-    borderRadius: 14,
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  weekday: {
-    fontSize: 10,
-    letterSpacing: 0.8,
-    textTransform: 'uppercase',
-  },
-  dayNumber: {
-    fontSize: 18,
-    lineHeight: 21,
-    fontVariant: ['tabular-nums'],
   },
   groupItem: {
     borderLeftWidth: 1,

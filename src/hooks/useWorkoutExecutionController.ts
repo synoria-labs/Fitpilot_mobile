@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Alert } from 'react-native';
-import type { ToastConfig } from '../components/workout';
+import type { AuroraNoticeConfig } from '../components/aurora';
 import type {
   CurrentWorkoutState,
   DayExercise,
@@ -9,6 +9,7 @@ import type {
   WorkoutStatus,
 } from '../types';
 import {
+  formatTime,
   isCardioExercise,
   isMovementExercise,
   isTimedMovementExercise,
@@ -27,11 +28,11 @@ import {
   getDayExerciseByProgress,
   getExecutionKeyString,
   getExerciseTargetSetNumber,
-  hasCompletedCardioExecution,
-  hasCompletedMovementExecution,
   getMovementBlockByNumber,
+  getResumeSetNumber,
   getSetGroupByNumber,
   hydrateWorkoutExecutionDraft,
+  isExecutionLogged,
   isCardioExecutionDraft,
   isMovementExecutionDraft,
   isStrengthExecutionDraft,
@@ -251,11 +252,22 @@ const HIDDEN_MOVEMENT_TIMER_STATE: MovementTimerState = {
   isComplete: false,
 };
 
+// Opening an exercise during a session lands on its first set still to do, carrying the load of
+// the one before it.
+const RESUME_DRAFT_OPTIONS: WorkoutExecutionDraftOptions = {
+  resumePendingSet: true,
+  strengthPrefillStrategy: 'previousCompletedSet',
+};
+
 const getExerciseDisplayName = (exercise: DayExercise | undefined, fallbackName?: string) =>
   exercise?.exercise?.name_es || exercise?.exercise?.name_en || fallbackName || 'Ejercicio';
 
 const getExecutionUnitLabel = (draft: WorkoutExecutionDraft) =>
   draft.kind === 'strength' ? 'Serie' : 'Bloque';
+
+// «Serie» is feminine and «bloque» masculine: «Serie completada», «Bloque guardado».
+const getExecutionUnitDone = (draft: WorkoutExecutionDraft, masculine: string, feminine: string) =>
+  `${getExecutionUnitLabel(draft)} ${draft.kind === 'strength' ? feminine : masculine}`;
 
 export const useWorkoutExecutionController = ({
   workoutState,
@@ -271,9 +283,10 @@ export const useWorkoutExecutionController = ({
   const [activeExecution, setActiveExecution] = useState<WorkoutExecutionDraft | null>(null);
   const [executionInProgress, setExecutionInProgress] = useState<Record<string, boolean>>({});
   const [toastVisible, setToastVisible] = useState(false);
-  const [toastConfig, setToastConfig] = useState<ToastConfig | null>(null);
+  const [toastConfig, setToastConfig] = useState<AuroraNoticeConfig | null>(null);
   const [restTimerVisible, setRestTimerVisible] = useState(false);
   const [restTimerSeconds, setRestTimerSeconds] = useState(90);
+  const [restTimerNextLabel, setRestTimerNextLabel] = useState('');
   const [cardioTimerState, setCardioTimerState] = useState<CardioTimerState>(HIDDEN_CARDIO_TIMER_STATE);
   const [movementTimerState, setMovementTimerState] = useState<MovementTimerState>(HIDDEN_MOVEMENT_TIMER_STATE);
   const loadedWorkoutIdRef = useRef<string | null>(null);
@@ -296,7 +309,7 @@ export const useWorkoutExecutionController = ({
     [isHistoricalEditMode, isLiveMode, isReviewMode],
   );
 
-  const showToast = useCallback((config: ToastConfig) => {
+  const showToast = useCallback((config: AuroraNoticeConfig) => {
     setToastVisible(false);
     setTimeout(() => {
       setToastConfig(config);
@@ -354,7 +367,14 @@ export const useWorkoutExecutionController = ({
       setRestTimerVisible(false);
       resetCardioTimer();
       resetMovementTimer();
-      setActiveExecution(createExecutionDraft(workoutState));
+      setActiveExecution(
+        createExecutionDraft(
+          workoutState,
+          undefined,
+          // A session under way reopens where it was left; a closed one opens on its first set.
+          workoutState.workout_log.status === 'in_progress' ? RESUME_DRAFT_OPTIONS : undefined,
+        ),
+      );
       return;
     }
 
@@ -597,13 +617,19 @@ export const useWorkoutExecutionController = ({
     [createExecutionDraft],
   );
 
+  // Choosing an exercise or one of its sets only changes what is on screen, so a closed session
+  // can be browsed too; editing and saving keep their own guards.
   const activateExercise = useCallback(
     (exerciseIndex: number) => {
-      if (isReviewMode || !workoutState) {
+      if (!workoutState) {
         return;
       }
 
-      const nextDraft = createExecutionDraft(workoutState, { exerciseIndex });
+      const nextDraft = createExecutionDraft(
+        workoutState,
+        { exerciseIndex },
+        isReviewMode ? undefined : RESUME_DRAFT_OPTIONS,
+      );
       if (!nextDraft) {
         return;
       }
@@ -615,11 +641,15 @@ export const useWorkoutExecutionController = ({
 
   const selectSet = useCallback(
     (exerciseIndex: number, setNumber: number) => {
-      if (isReviewMode || !workoutState) {
+      if (!workoutState) {
         return;
       }
 
-      const nextDraft = createExecutionDraft(workoutState, { exerciseIndex, setNumber });
+      const nextDraft = createExecutionDraft(
+        workoutState,
+        { exerciseIndex, setNumber },
+        isReviewMode ? undefined : { strengthPrefillStrategy: 'previousCompletedSet' },
+      );
       if (!nextDraft) {
         return;
       }
@@ -945,6 +975,10 @@ export const useWorkoutExecutionController = ({
         return;
       }
 
+      // What the clock measured, when the block or hold was timed; the notice shows it.
+      const timedSeconds =
+        options?.cardioDurationSeconds ?? options?.movementDurationSeconds ?? options?.holdDurationSeconds;
+
       const executionKey = getExecutionKeyString(resolvedExecution.draft.key);
       const unitLabel = getExecutionUnitLabel(resolvedExecution.draft);
       const nextIncompleteIndex = findNextIncompleteExerciseIndex(
@@ -966,9 +1000,10 @@ export const useWorkoutExecutionController = ({
         cardioDurationSeconds: options?.cardioDurationSeconds,
         movementDurationSeconds: options?.movementDurationSeconds,
         holdDurationSeconds: options?.holdDurationSeconds,
+        // The next set copies the load of this one; another exercise opens on its pending set.
         draftOptions: shouldPrefillNextStrengthSet
           ? { strengthPrefillStrategy: 'previousCompletedSet' }
-          : undefined,
+          : RESUME_DRAFT_OPTIONS,
       });
 
       setExecutionInProgress((previous) => ({ ...previous, [executionKey]: false }));
@@ -985,34 +1020,62 @@ export const useWorkoutExecutionController = ({
 
       const refreshedProgress = nextWorkoutState.exercises_progress[resolvedExecution.context.exerciseIndex];
       const isExerciseCompleted = refreshedProgress?.is_completed ?? false;
+      const setNumber = resolvedExecution.draft.currentSetNumber;
+      const position = `${unitLabel} ${setNumber} de ${totalSets}`;
+      const positionWithTime = timedSeconds != null ? `${position} · ${formatTime(timedSeconds)}` : position;
+
+      hapticSuccess();
 
       if (isExerciseCompleted) {
-        hapticSuccess();
         showToast({
           message: 'Ejercicio completado',
-          subtitle: 'Excelente trabajo',
+          subtitle: timedSeconds != null ? positionWithTime : 'Excelente trabajo',
           icon: 'trophy-outline',
-          iconColor: '#3B82F6',
+          iconColor: '#7dd3fc',
         });
-        return;
+
+        // The rest leads into the next exercise still to do; after the last one there is nothing to wait for.
+        const nextProgress =
+          nextIncompleteIndex !== resolvedExecution.context.exerciseIndex
+            ? nextWorkoutState.exercises_progress[nextIncompleteIndex]
+            : undefined;
+        if (!nextProgress || nextProgress.is_completed) {
+          return;
+        }
+        setRestTimerNextLabel(
+          `Sigue ${getExerciseDisplayName(
+            getDayExerciseByProgress(nextWorkoutState.training_day, nextProgress),
+            nextProgress.exercise_name,
+          )}`,
+        );
+      } else {
+        showToast({
+          message: getExecutionUnitDone(resolvedExecution.draft, 'completado', 'completada'),
+          subtitle: positionWithTime,
+          icon: 'checkmark',
+          iconColor: '#6ee7b7',
+        });
+        setRestTimerNextLabel(
+          `Sigue ${resolvedExecution.draft.kind === 'strength' ? 'la serie' : 'el bloque'} ${setNumber + 1} de ${totalSets} · ${getExerciseDisplayName(
+            resolvedExecution.context.exercise,
+            resolvedExecution.context.progress.exercise_name,
+          )}`,
+        );
       }
 
-      showToast({
-        message: `${unitLabel} completado`,
-        subtitle: `${unitLabel} ${resolvedExecution.draft.currentSetNumber} de ${totalSets}`,
-        icon: 'checkmark-circle',
-        iconColor: '#10B981',
-      });
-      hapticSuccess();
       setRestTimerSeconds(resolvedExecution.draft.restSeconds);
       setRestTimerVisible(true);
     },
     [persistExecution, resetCardioTimer, resetMovementTimer, showToast, workoutState],
   );
 
-  const saveHistoricalExecution = useCallback(
+  /**
+   * Saves the set or block on screen without the start and finish steps: to correct one that is
+   * already logged, during a session or after it, and to add the next one to a closed session.
+   */
+  const saveExecution = useCallback(
     async (exerciseIndex: number, setNumber: number) => {
-      if (isSavingSet || !isHistoricalEditMode) {
+      if (isSavingSet || isReviewMode) {
         return;
       }
 
@@ -1033,13 +1096,15 @@ export const useWorkoutExecutionController = ({
         }
       }
 
-      const hasExistingSet = isCardioExecutionDraft(resolvedExecution.draft)
-        ? hasCompletedCardioExecution(resolvedExecution.context.progress, setNumber)
-        : isMovementExecutionDraft(resolvedExecution.draft)
-          ? hasCompletedMovementExecution(resolvedExecution.context.progress, setNumber)
-          : (resolvedExecution.context.progress.sets_data ?? []).some(
-              (setGroup) => setGroup.set_number === setNumber,
-            );
+      const hasExistingSet = isExecutionLogged(
+        resolvedExecution.context.exercise,
+        resolvedExecution.context.progress,
+        setNumber,
+      );
+      // During a session a new set goes through start and finish; only a logged one is corrected here.
+      if (isLiveMode && !hasExistingSet) {
+        return;
+      }
       const totalSets = isCardioExercise(resolvedExecution.context.exercise)
         ? resolvedExecution.context.progress.total_sets
         : resolvedExecution.context.exercise.sets;
@@ -1058,9 +1123,31 @@ export const useWorkoutExecutionController = ({
         return;
       }
 
-      await persistExecution(resolvedExecution);
+      const nextWorkoutState = await persistExecution(resolvedExecution);
+      if (!nextWorkoutState) {
+        return;
+      }
+
+      hapticSuccess();
+      showToast({
+        message: getExecutionUnitDone(resolvedExecution.draft, 'guardado', 'guardada'),
+        subtitle: `${getExecutionUnitLabel(resolvedExecution.draft)} ${setNumber} de ${totalSets}`,
+        icon: 'checkmark',
+        iconColor: '#6ee7b7',
+      });
+
+      // Back to the set still to do, if there is one; with every set logged the one just saved stays.
+      const nextProgress = nextWorkoutState.exercises_progress[exerciseIndex];
+      const resumeSetNumber = getResumeSetNumber(resolvedExecution.context.exercise, nextProgress);
+      if (!isExecutionLogged(resolvedExecution.context.exercise, nextProgress, resumeSetNumber)) {
+        syncActiveExecution(
+          nextWorkoutState,
+          { exerciseIndex, setNumber: resumeSetNumber },
+          { strengthPrefillStrategy: 'previousCompletedSet' },
+        );
+      }
     },
-    [isHistoricalEditMode, isSavingSet, persistExecution, resolveExecution],
+    [isLiveMode, isReviewMode, isSavingSet, persistExecution, resolveExecution, showToast, syncActiveExecution],
   );
 
   const advanceLiveExecution = useCallback(
@@ -1135,8 +1222,8 @@ export const useWorkoutExecutionController = ({
               : `${unitLabel} ${setNumber} en marcha`,
           subtitle:
             setNumber === 1 && resolvedExecution.context.progress.completed_sets === 0
-              ? 'Manten buena forma'
-              : 'Tu puedes',
+              ? 'Mantén buena forma'
+              : 'Tú puedes',
           icon: 'flame-outline',
           iconColor: '#F97316',
         });
@@ -1357,6 +1444,7 @@ export const useWorkoutExecutionController = ({
     restTimerState: {
       visible: restTimerVisible,
       initialSeconds: restTimerSeconds,
+      nextLabel: restTimerNextLabel,
     },
     cardioTimerState,
     movementTimerState,
@@ -1373,7 +1461,7 @@ export const useWorkoutExecutionController = ({
       commitCardioMetric,
       changeMovementMetric,
       commitMovementMetric,
-      saveHistoricalExecution,
+      saveExecution,
       advanceLiveExecution,
       finishCardioExecutionFromTimer,
       finishMovementExecutionFromTimer,

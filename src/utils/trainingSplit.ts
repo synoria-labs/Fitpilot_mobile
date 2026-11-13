@@ -10,6 +10,8 @@ import type {
 import { getWorkoutSetTypeDefinition } from '../constants/workoutSetTypes';
 import {
   formatDurationSeconds,
+  formatEffortValue,
+  formatRepsTarget,
   getCardioEffectiveSets,
   getCardioSummaryLabel,
   getExerciseName,
@@ -26,7 +28,8 @@ export interface SplitExerciseRow {
   order: number;
   name: string;
   prescription: string;
-  setTypeShortLabel: string | null;
+  /** «Top Set», «Drop Set»…; null for a plain set, which needs no tag. */
+  setTypeLabel: string | null;
   phase: ExercisePhase;
   isCardio: boolean;
   isMovement: boolean;
@@ -107,24 +110,15 @@ export const buildSessionStatusMap = (
   return map;
 };
 
-const formatRepRange = (repsMin: number | null, repsMax: number | null): string | null => {
-  if (repsMin != null && repsMax != null) {
-    return repsMin === repsMax ? `${repsMin}` : `${repsMin}-${repsMax}`;
-  }
-  if (repsMin != null) {
-    return `${repsMin}`;
-  }
-  if (repsMax != null) {
-    return `${repsMax}`;
-  }
-  return null;
-};
-
 const formatSetsLabel = (sets: number): string => `${sets} ${sets === 1 ? 'serie' : 'series'}`;
+
+/** The effort a strength exercise is prescribed at, "RIR 2" or "75%"; null when it has none. */
+const formatPlannedEffort = (exercise: DayExercise): string | null =>
+  exercise.effort_value == null ? null : formatEffortValue(exercise.effort_type, exercise.effort_value);
 
 /**
  * Human-readable prescription for one planned exercise. Strength shows
- * "sets × reps"; cardio and movement use their own summaries (never sets×reps).
+ * "sets × reps · effort"; cardio and movement use their own summaries (never sets×reps).
  */
 export const formatExercisePrescription = (exercise: DayExercise): string => {
   if (isCardioExercise(exercise)) {
@@ -143,16 +137,18 @@ export const formatExercisePrescription = (exercise: DayExercise): string => {
     return `${exercise.sets} × ${formatDurationSeconds(exercise.duration_seconds ?? 0)}`;
   }
 
-  const reps = formatRepRange(exercise.reps_min, exercise.reps_max);
-  return reps ? `${exercise.sets} × ${reps}` : formatSetsLabel(exercise.sets);
+  const reps = formatRepsTarget(exercise.reps_min, exercise.reps_max);
+  return [reps ? `${exercise.sets} × ${reps}` : formatSetsLabel(exercise.sets), formatPlannedEffort(exercise)]
+    .filter(Boolean)
+    .join(' · ');
 };
 
 const buildExerciseRow = (exercise: DayExercise): SplitExerciseRow => {
   const isCardio = isCardioExercise(exercise);
   const isMovement = !isCardio && isMovementExercise(exercise);
-  const setTypeShortLabel =
+  const setTypeLabel =
     !isCardio && !isMovement && exercise.set_type && exercise.set_type !== 'straight'
-      ? getWorkoutSetTypeDefinition(exercise.set_type).shortLabel
+      ? getWorkoutSetTypeDefinition(exercise.set_type).label
       : null;
 
   return {
@@ -160,7 +156,7 @@ const buildExerciseRow = (exercise: DayExercise): SplitExerciseRow => {
     order: exercise.order_index,
     name: exercise.exercise ? getExerciseName(exercise.exercise) : 'Ejercicio',
     prescription: formatExercisePrescription(exercise),
-    setTypeShortLabel,
+    setTypeLabel,
     phase: exercise.phase,
     isCardio,
     isMovement,

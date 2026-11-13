@@ -1,9 +1,11 @@
 import React from 'react';
-import { StyleSheet, Text, TouchableOpacity, View } from 'react-native';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { borderRadius, fontSize, spacing } from '../../constants/colors';
-import { useAppTheme, useThemedStyles, type AppTheme } from '../../theme';
-import { formatLocalDate } from '../../utils/date';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeInRight, useReducedMotion } from 'react-native-reanimated';
+import { auroraFont, useAurora } from '../../theme/aurora';
+import { formatLocalShortDateRange } from '../../utils/date';
+import { AuroraGlass, AuroraIconButton } from '../aurora';
 
 interface WorkoutAnalyticsContextNavigatorProps {
   scopeLabel: string;
@@ -22,21 +24,10 @@ interface WorkoutAnalyticsContextNavigatorProps {
   onOpenPicker: () => void;
 }
 
-const formatDateRange = (startDate?: string | null, endDate?: string | null) => {
-  if (!startDate && !endDate) {
-    return 'Sin rango disponible';
-  }
-
-  if (startDate && endDate) {
-    return `${formatLocalDate(startDate, { day: 'numeric', month: 'short' })} - ${formatLocalDate(endDate, {
-      day: 'numeric',
-      month: 'short',
-    })}`;
-  }
-
-  return formatLocalDate(startDate ?? endDate ?? '', { day: 'numeric', month: 'short' });
-};
-
+/**
+ * Recorre el plan por semanas, bloques o programas: flechas para el vecino, el nombre para abrir
+ * la lista completa y «Actual» para volver a lo que está en curso.
+ */
 export const WorkoutAnalyticsContextNavigator: React.FC<WorkoutAnalyticsContextNavigatorProps> = ({
   scopeLabel,
   title,
@@ -53,175 +44,183 @@ export const WorkoutAnalyticsContextNavigator: React.FC<WorkoutAnalyticsContextN
   onResetToCurrent,
   onOpenPicker,
 }) => {
-  const { theme } = useAppTheme();
-  const styles = useThemedStyles(createStyles);
+  const aurora = useAurora();
+  const reduceMotion = useReducedMotion();
+  const blue = aurora.tones.blue;
+  const dates = formatLocalShortDateRange(startDate, endDate) || 'Sin fechas';
+  const helper = errorMessage
+    ? errorMessage
+    : isLoading
+      ? 'Cargando histórico...'
+      : 'Navega entre tus semanas, bloques y programas anteriores.';
 
   return (
-    <View style={styles.card}>
+    <AuroraGlass radius={24} padding={14}>
       <View style={styles.header}>
         <View style={styles.headerCopy}>
-          <Text style={styles.eyebrow}>{scopeLabel}</Text>
-          <Text style={styles.helperText}>
-            {isLoading ? 'Cargando histórico...' : 'Navega entre contextos históricos del cliente.'}
+          <Text style={[styles.eyebrow, auroraFont('extrabold'), { color: blue.ink }]}>{scopeLabel}</Text>
+          <Text
+            style={[
+              styles.helper,
+              auroraFont('medium'),
+              { color: errorMessage ? aurora.tones.amber.ink : aurora.faint },
+            ]}
+          >
+            {helper}
           </Text>
         </View>
 
-        <TouchableOpacity
-          style={[styles.currentButton, isCurrent ? styles.currentButtonActive : null]}
-          activeOpacity={0.86}
-          onPress={onResetToCurrent}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={isCurrent ? `${scopeLabel} actual` : `Volver al ${scopeLabel.toLowerCase()} actual`}
+          accessibilityState={{ disabled: isCurrent, selected: isCurrent }}
           disabled={isCurrent}
+          hitSlop={6}
+          onPress={onResetToCurrent}
+          style={({ pressed }) => [
+            styles.current,
+            isCurrent ? null : { backgroundColor: aurora.surface, borderWidth: 1, borderColor: blue.line },
+            { transform: [{ scale: pressed ? 0.96 : 1 }] },
+          ]}
         >
-          <Text style={[styles.currentButtonText, isCurrent ? styles.currentButtonTextActive : null]}>
+          {isCurrent ? (
+            <LinearGradient
+              colors={blue.gradient}
+              start={{ x: 0, y: 0 }}
+              end={{ x: 1, y: 1 }}
+              style={[StyleSheet.absoluteFill, styles.currentFill]}
+            />
+          ) : null}
+          <Text style={[styles.currentText, auroraFont('extrabold'), { color: isCurrent ? aurora.onTone : blue.ink }]}>
             Actual
           </Text>
-        </TouchableOpacity>
+        </Pressable>
       </View>
 
-      <View style={styles.navigationRow}>
-        <TouchableOpacity
-          style={[styles.arrowButton, !canGoPrevious ? styles.arrowButtonDisabled : null]}
-          activeOpacity={0.86}
-          onPress={onPrevious}
+      <View style={styles.row}>
+        <AuroraIconButton
+          variant="tone"
+          icon="chevron-back"
+          iconSize={18}
+          stretch
+          accessibilityLabel={`${scopeLabel} anterior`}
           disabled={!canGoPrevious}
-        >
-          <Ionicons name="chevron-back" size={18} color={canGoPrevious ? theme.colors.primary : theme.colors.iconMuted} />
-        </TouchableOpacity>
+          onPress={onPrevious}
+        />
 
-        <TouchableOpacity style={styles.selectionCard} activeOpacity={0.86} onPress={onOpenPicker}>
-          <View style={styles.selectionCopy}>
-            <Text style={styles.selectionTitle} numberOfLines={1}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`${scopeLabel}: ${title}, ${dates}. Elegir otro`}
+          onPress={onOpenPicker}
+          style={({ pressed }) => [
+            styles.selection,
+            {
+              backgroundColor: aurora.surface,
+              borderColor: aurora.borderStrong,
+              transform: [{ scale: pressed ? 0.985 : 1 }],
+            },
+          ]}
+        >
+          {/* The key remounts the copy, so each context slides in from the side it came from. */}
+          <Animated.View
+            key={`${title}-${dates}`}
+            entering={reduceMotion ? undefined : FadeInRight.duration(260)}
+            style={styles.selectionCopy}
+          >
+            <Text numberOfLines={1} style={[styles.title, auroraFont('extrabold'), { color: aurora.text }]}>
               {title}
             </Text>
-            <Text style={styles.selectionSubtitle} numberOfLines={1}>
+            <Text numberOfLines={1} style={[styles.subtitle, auroraFont('medium'), { color: aurora.muted }]}>
               {subtitle}
             </Text>
-            <Text style={styles.selectionDate}>{formatDateRange(startDate, endDate)}</Text>
-            {errorMessage ? <Text style={styles.errorText}>{errorMessage}</Text> : null}
-          </View>
+            <Text style={[styles.dates, auroraFont('bold'), { color: aurora.faint }]}>{dates}</Text>
+          </Animated.View>
+          <Ionicons name="chevron-down" size={18} color={aurora.faint} />
+        </Pressable>
 
-          <Ionicons name="chevron-down" size={18} color={theme.colors.iconMuted} />
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.arrowButton, !canGoNext ? styles.arrowButtonDisabled : null]}
-          activeOpacity={0.86}
-          onPress={onNext}
+        <AuroraIconButton
+          variant="tone"
+          icon="chevron-forward"
+          iconSize={18}
+          stretch
+          accessibilityLabel={`${scopeLabel} siguiente`}
           disabled={!canGoNext}
-        >
-          <Ionicons name="chevron-forward" size={18} color={canGoNext ? theme.colors.primary : theme.colors.iconMuted} />
-        </TouchableOpacity>
+          onPress={onNext}
+        />
       </View>
-    </View>
+    </AuroraGlass>
   );
 };
 
-const createStyles = (theme: AppTheme) =>
-  StyleSheet.create({
-    card: {
-      gap: spacing.md,
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.colors.surface,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.md,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
-    headerCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    eyebrow: {
-      fontSize: fontSize.xs,
-      fontWeight: '800',
-      color: theme.colors.primary,
-      textTransform: 'uppercase',
-      letterSpacing: 0.8,
-    },
-    helperText: {
-      fontSize: fontSize.sm,
-      color: theme.colors.textMuted,
-      lineHeight: 18,
-    },
-    currentButton: {
-      alignSelf: 'flex-start',
-      borderRadius: borderRadius.full,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      backgroundColor: theme.colors.surfaceAlt,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    currentButtonActive: {
-      borderColor: `${theme.colors.primary}25`,
-      backgroundColor: `${theme.colors.primary}12`,
-    },
-    currentButtonText: {
-      fontSize: fontSize.xs,
-      fontWeight: '700',
-      color: theme.colors.textSecondary,
-    },
-    currentButtonTextActive: {
-      color: theme.colors.primary,
-    },
-    navigationRow: {
-      flexDirection: 'row',
-      alignItems: 'stretch',
-      gap: spacing.sm,
-    },
-    arrowButton: {
-      width: 44,
-      borderRadius: borderRadius.lg,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceAlt,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-    },
-    arrowButtonDisabled: {
-      opacity: 0.45,
-    },
-    selectionCard: {
-      flex: 1,
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.colors.surfaceAlt,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-    },
-    selectionCopy: {
-      flex: 1,
-      gap: 2,
-    },
-    selectionTitle: {
-      fontSize: fontSize.base,
-      fontWeight: '800',
-      color: theme.colors.textPrimary,
-    },
-    selectionSubtitle: {
-      fontSize: fontSize.sm,
-      color: theme.colors.textSecondary,
-    },
-    selectionDate: {
-      fontSize: fontSize.xs,
-      fontWeight: '700',
-      color: theme.colors.textMuted,
-      textTransform: 'uppercase',
-      letterSpacing: 0.6,
-    },
-    errorText: {
-      fontSize: fontSize.xs,
-      color: theme.colors.warning,
-      lineHeight: 16,
-    },
-  });
+const styles = StyleSheet.create({
+  header: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 10,
+  },
+  headerCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  helper: {
+    marginTop: 3,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  current: {
+    height: 34,
+    justifyContent: 'center',
+    paddingHorizontal: 12,
+    borderRadius: 999,
+  },
+  currentFill: {
+    borderRadius: 999,
+  },
+  currentText: {
+    fontSize: 12.5,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'stretch',
+    gap: 8,
+    marginTop: 12,
+  },
+  selection: {
+    flex: 1,
+    minWidth: 0,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+  },
+  selectionCopy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  title: {
+    fontSize: 15,
+    lineHeight: 20,
+  },
+  subtitle: {
+    marginTop: 1,
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  dates: {
+    marginTop: 2,
+    fontSize: 12,
+    lineHeight: 16,
+    fontVariant: ['tabular-nums'],
+  },
+});
 
 export default WorkoutAnalyticsContextNavigator;

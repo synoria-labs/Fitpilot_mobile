@@ -15,7 +15,7 @@ import type {
   WorkoutAnalyticsMetricContext,
 } from '../types';
 import { formatDurationSeconds } from './formatters';
-import { formatCalories, formatDistance } from './workoutAnalytics';
+import { formatCalories, formatDistance, formatVolume } from './workoutAnalytics';
 
 export interface ProfileConfig {
   id: AnalyticsProfileId;
@@ -335,6 +335,30 @@ export const getProfileContextCopy = (
   }
 
   return 'La lectura principal sigue la mejor carga, pero mantiene el volumen repartido por rangos de reps.';
+};
+
+/** A metric's value with its unit, as charts and records print it. */
+export const formatMetric = (metric: ExerciseDetailMetric, value: number | null | undefined): string =>
+  metric === 'volume' && value != null ? formatVolume(value) : formatMetricValue(value, METRIC_UNITS[metric] ?? '');
+
+/**
+ * The session that first reached the best value of the profile's main metric in the series, so
+ * a record can say since when it stands. Null without data.
+ */
+export const getPersonalBestPoint = (detail: ExerciseTrendDetail | null): ExerciseTrendPoint | null => {
+  const metric = getProfileConfig(detail?.analytics_profile).primaryMetric;
+  let best: ExerciseTrendPoint | null = null;
+  let bestValue: number | null = null;
+
+  (detail?.series ?? []).forEach((point) => {
+    const value = getMetricValue(point, metric);
+    if (value != null && (bestValue == null || value > bestValue)) {
+      best = point;
+      bestValue = value;
+    }
+  });
+
+  return best;
 };
 
 export const getProfilePrimaryMetricLabel = (

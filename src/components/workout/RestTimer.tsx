@@ -1,32 +1,38 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Modal } from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  Easing,
-} from 'react-native-reanimated';
-import { spacing, fontSize, borderRadius } from '../../constants/colors';
-import { useAppTheme, useThemedStyles, type AppTheme } from '../../theme';
+import React, { useEffect, useState } from 'react';
+import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
+import Animated, { FadeInDown, FadeOutDown, useReducedMotion } from 'react-native-reanimated';
+import { auroraFont, auroraHeroGradient } from '../../theme/aurora';
+import { formatTime } from '../../utils/formatters';
+import { AuroraRing } from '../aurora';
 
 interface RestTimerProps {
   visible: boolean;
   initialSeconds: number;
+  /** What comes after the rest: «Sigue la serie 3 de 4 · Press militar». */
+  nextLabel?: string;
+  /** Distance from the bottom of the screen, to float just above the footer. */
+  bottomOffset: number;
   onComplete: () => void;
   onSkip: () => void;
 }
 
+const RING_COLORS = ['#7dd3fc', '#818cf8'] as const;
+
+/**
+ * El descanso entre series: una tarjeta que flota sobre el pie de la sesión y deja ver y tocar la
+ * pantalla, para ajustar la serie recién hecha mientras corre el reloj.
+ */
 export const RestTimer: React.FC<RestTimerProps> = ({
   visible,
   initialSeconds,
+  nextLabel,
+  bottomOffset,
   onComplete,
   onSkip,
 }) => {
-  const { theme } = useAppTheme();
-  const styles = useThemedStyles(createStyles);
+  const reduceMotion = useReducedMotion();
   const [seconds, setSeconds] = useState(initialSeconds);
-  const progress = useSharedValue(1);
 
   // Cuenta atras anclada a una fecha limite real (Date.now), no a ticks de
   // setInterval: en background o con la pantalla bloqueada los timers de JS
@@ -43,26 +49,14 @@ export const RestTimer: React.FC<RestTimerProps> = ({
 
     const syncRemaining = () => {
       const remainingSeconds = Math.max(0, Math.ceil((endAtMs - Date.now()) / 1000));
-
-      setSeconds((previousSeconds) =>
-        previousSeconds === remainingSeconds ? previousSeconds : remainingSeconds,
-      );
-
-      // La barra se re-sincroniza en cada tick (en vez de una sola animacion
-      // larga) para que tambien se corrija tras una congelacion en background.
-      const fraction = initialSeconds > 0 ? remainingSeconds / initialSeconds : 0;
-      progress.value = withTiming(Math.max(0, Math.min(1, fraction)), {
-        duration: 260,
-        easing: Easing.linear,
-      });
+      setSeconds((previousSeconds) => (previousSeconds === remainingSeconds ? previousSeconds : remainingSeconds));
     };
 
-    progress.value = 1;
     syncRemaining();
     const interval = setInterval(syncRemaining, 250);
 
     return () => clearInterval(interval);
-  }, [initialSeconds, progress, visible]);
+  }, [initialSeconds, visible]);
 
   useEffect(() => {
     if (visible && seconds === 0) {
@@ -70,155 +64,110 @@ export const RestTimer: React.FC<RestTimerProps> = ({
     }
   }, [onComplete, seconds, visible]);
 
-  const formatTime = (secs: number) => {
-    const mins = Math.floor(secs / 60);
-    const remainingSecs = secs % 60;
-    return `${mins}:${remainingSecs.toString().padStart(2, '0')}`;
-  };
-
-  const progressStyle = useAnimatedStyle(() => ({
-    width: `${progress.value * 100}%`,
-  }));
-
-  if (!visible) return null;
+  if (!visible) {
+    return null;
+  }
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      statusBarTranslucent
+    <Animated.View
+      accessible
+      accessibilityRole="timer"
+      // The label changes every second; announcing it would talk over the session.
+      accessibilityLabel={`Descanso, quedan ${formatTime(seconds)}${nextLabel ? `. ${nextLabel}` : ''}`}
+      entering={reduceMotion ? undefined : FadeInDown.duration(420)}
+      exiting={reduceMotion ? undefined : FadeOutDown.duration(220)}
+      style={[styles.card, { bottom: bottomOffset }]}
     >
-      <View style={styles.overlay}>
-        <View style={styles.container}>
-          <View style={styles.iconContainer}>
-            <Ionicons name="time-outline" size={48} color={theme.colors.primary} />
-          </View>
-
-          <Text style={styles.title}>Descanso</Text>
-
-          <Text style={styles.timer}>{formatTime(seconds)}</Text>
-
-          <View style={styles.progressContainer}>
-            <Animated.View style={[styles.progressBar, progressStyle]} />
-          </View>
-
-          <Text style={styles.subtitle}>
-            Tiempo recomendado: {formatTime(initialSeconds)}
-          </Text>
-
-          <View style={styles.buttonRow}>
-            <TouchableOpacity style={styles.skipButton} onPress={onSkip}>
-              <Ionicons name="play-skip-forward" size={20} color={theme.colors.textSecondary} />
-              <Text style={styles.skipButtonText}>Saltar</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.addButton} onPress={() => setSeconds((s) => s + 30)}>
-              <Ionicons name="add" size={20} color={theme.colors.primary} />
-              <Text style={styles.addButtonText}>+30s</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+      <LinearGradient
+        colors={auroraHeroGradient}
+        start={{ x: 0.1, y: 0 }}
+        end={{ x: 0.9, y: 1 }}
+        style={[StyleSheet.absoluteFill, styles.fill]}
+      />
+      <AuroraRing
+        progress={initialSeconds > 0 ? seconds / initialSeconds : 0}
+        size={66}
+        stroke={6}
+        colors={RING_COLORS}
+        trackColor="rgba(255, 255, 255, 0.12)"
+        // The clock moves once a second; the arc glides between ticks.
+        duration={1000}
+        easing="linear"
+      >
+        <Text style={[styles.time, auroraFont('extrabold')]}>{formatTime(seconds)}</Text>
+      </AuroraRing>
+      <View style={styles.copy}>
+        <Text style={[styles.eyebrow, auroraFont('extrabold')]}>Descanso</Text>
+        <Text numberOfLines={2} style={[styles.next, auroraFont('bold')]}>
+          {nextLabel || `Tiempo recomendado: ${formatTime(initialSeconds)}`}
+        </Text>
       </View>
-    </Modal>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel="Saltar el descanso"
+        onPress={onSkip}
+        style={({ pressed }) => [styles.skip, { transform: [{ scale: pressed ? 0.96 : 1 }] }]}
+      >
+        <Text style={[styles.skipText, auroraFont('extrabold')]}>Saltar</Text>
+      </Pressable>
+    </Animated.View>
   );
 };
 
-const createStyles = (theme: AppTheme) =>
-  StyleSheet.create({
-    overlay: {
-      flex: 1,
-      backgroundColor: theme.colors.overlay,
-      justifyContent: 'center',
-      alignItems: 'center',
-      padding: spacing.lg,
-    },
-    container: {
-      backgroundColor: theme.colors.surface,
-      borderRadius: borderRadius.xl,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.xl,
-      alignItems: 'center',
-      width: '100%',
-      maxWidth: 320,
-    },
-    iconContainer: {
-      width: 80,
-      height: 80,
-      borderRadius: 40,
-      backgroundColor: theme.colors.primarySoft,
-      alignItems: 'center',
-      justifyContent: 'center',
-      marginBottom: spacing.md,
-    },
-    title: {
-      fontSize: fontSize.xl,
-      fontWeight: '600',
-      color: theme.colors.textPrimary,
-      marginBottom: spacing.sm,
-    },
-    timer: {
-      fontSize: 56,
-      fontWeight: 'bold',
-      color: theme.colors.primary,
-      marginBottom: spacing.lg,
-      fontVariant: ['tabular-nums'],
-    },
-    progressContainer: {
-      width: '100%',
-      height: 6,
-      backgroundColor: theme.colors.border,
-      borderRadius: 3,
-      marginBottom: spacing.md,
-      overflow: 'hidden',
-    },
-    progressBar: {
-      height: '100%',
-      backgroundColor: theme.colors.primary,
-      borderRadius: 3,
-    },
-    subtitle: {
-      fontSize: fontSize.sm,
-      color: theme.colors.textMuted,
-      marginBottom: spacing.xl,
-    },
-    buttonRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
-    },
-    skipButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.lg,
-      backgroundColor: theme.colors.surfaceAlt,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      gap: spacing.xs,
-    },
-    skipButtonText: {
-      fontSize: fontSize.base,
-      fontWeight: '500',
-      color: theme.colors.textSecondary,
-    },
-    addButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      paddingVertical: spacing.md,
-      paddingHorizontal: spacing.lg,
-      backgroundColor: theme.colors.primarySoft,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1,
-      borderColor: theme.colors.primaryBorder,
-      gap: spacing.xs,
-    },
-    addButtonText: {
-      fontSize: fontSize.base,
-      fontWeight: '500',
-      color: theme.colors.primary,
-    },
-  });
+const styles = StyleSheet.create({
+  card: {
+    position: 'absolute',
+    left: 16,
+    right: 16,
+    zIndex: 4,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+    padding: 14,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.12)',
+    boxShadow: '0px 28px 50px -24px rgba(10, 22, 48, 0.85)',
+  },
+  fill: {
+    borderRadius: 23,
+    opacity: 0.97,
+  },
+  time: {
+    fontSize: 17,
+    color: '#eef3fb',
+    fontVariant: ['tabular-nums'],
+  },
+  copy: {
+    flex: 1,
+    minWidth: 0,
+  },
+  eyebrow: {
+    fontSize: 11,
+    lineHeight: 15,
+    letterSpacing: 1.3,
+    textTransform: 'uppercase',
+    color: '#a5c8f5',
+  },
+  next: {
+    marginTop: 3,
+    fontSize: 13.5,
+    lineHeight: 18,
+    color: '#eef3fb',
+  },
+  skip: {
+    height: 44,
+    justifyContent: 'center',
+    paddingHorizontal: 16,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: 'rgba(255, 255, 255, 0.2)',
+    backgroundColor: 'rgba(255, 255, 255, 0.1)',
+  },
+  skipText: {
+    fontSize: 14,
+    color: '#ffffff',
+  },
+});
 
 export default RestTimer;

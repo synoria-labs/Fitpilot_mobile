@@ -1,19 +1,8 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import {
-  Modal,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  View,
-} from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { Button } from '../common';
-import { borderRadius, fontSize, spacing } from '../../constants/colors';
-import { useAppTheme, useThemedStyles, type AppTheme } from '../../theme';
-import { getAuroraTokens, getRepRangeColor } from '../../theme/aurora';
+import Animated, { LinearTransition } from 'react-native-reanimated';
+import { auroraFont, getRepRangeColor, useAurora } from '../../theme/aurora';
 import type { RepRangeBucket } from '../../types';
 import {
   RepRangeDraft,
@@ -21,8 +10,16 @@ import {
   buildRepRangeDraftLabel,
   cloneRepRangeDrafts,
   draftsToRepRanges,
+  getRepRangeDraftSpan,
   validateRepRangeDrafts,
 } from '../../utils/workoutAnalytics';
+import {
+  AuroraButton,
+  AuroraSectionLabel,
+  AuroraSheet,
+  AuroraSheetHeader,
+  IconBadge,
+} from '../aurora';
 
 interface RepRangeEditorModalProps {
   visible: boolean;
@@ -32,6 +29,67 @@ interface RepRangeEditorModalProps {
   onSave: (repRanges: RepRangeBucket[]) => Promise<void>;
 }
 
+type DraftField = 'minReps' | 'maxReps';
+
+const MIN_RANGES = 2;
+const MAX_RANGES = 6;
+// The preview bar ends at 20 reps; whatever comes after shares its last stretch.
+const SCALE_MAX = 20;
+const SCALE_TICKS = [1, 5, 10, 15, 20] as const;
+
+const RepField = ({
+  label,
+  value,
+  placeholder,
+  editable,
+  accessibilityLabel,
+  onChangeText,
+}: {
+  label: string;
+  value: string;
+  placeholder: string;
+  editable: boolean;
+  accessibilityLabel: string;
+  onChangeText: (value: string) => void;
+}) => {
+  const aurora = useAurora();
+  const [focused, setFocused] = useState(false);
+  const blue = aurora.tones.blue;
+
+  return (
+    <View style={styles.fieldGroup}>
+      <Text style={[styles.fieldLabel, auroraFont('bold'), { color: aurora.faint }]}>{label}</Text>
+      <View
+        style={[
+          styles.field,
+          {
+            backgroundColor: aurora.surface,
+            borderColor: focused ? blue.tone : aurora.borderStrong,
+            boxShadow: focused ? `0px 0px 0px 4px ${blue.soft}` : undefined,
+          },
+        ]}
+      >
+        <TextInput
+          value={value}
+          onChangeText={onChangeText}
+          onFocus={() => setFocused(true)}
+          onBlur={() => setFocused(false)}
+          editable={editable}
+          keyboardType="number-pad"
+          returnKeyType="done"
+          maxLength={3}
+          selectTextOnFocus
+          placeholder={placeholder}
+          placeholderTextColor={aurora.faint}
+          accessibilityLabel={accessibilityLabel}
+          style={[styles.fieldInput, auroraFont('extrabold'), { color: aurora.text }]}
+        />
+      </View>
+    </View>
+  );
+};
+
+/** Hoja para repartir las repeticiones en rangos; cada rango toma su color según su posición. */
 export const RepRangeEditorModal: React.FC<RepRangeEditorModalProps> = ({
   visible,
   repRanges,
@@ -39,10 +97,9 @@ export const RepRangeEditorModal: React.FC<RepRangeEditorModalProps> = ({
   onClose,
   onSave,
 }) => {
-  const { theme } = useAppTheme();
-  const aurora = getAuroraTokens(theme.isDark);
-  const styles = useThemedStyles(createStyles);
+  const aurora = useAurora();
   const [drafts, setDrafts] = useState<RepRangeDraft[]>(() => cloneRepRangeDrafts(repRanges));
+  const [scaleWidth, setScaleWidth] = useState(0);
 
   useEffect(() => {
     if (visible) {
@@ -51,12 +108,11 @@ export const RepRangeEditorModal: React.FC<RepRangeEditorModalProps> = ({
   }, [repRanges, visible]);
 
   const validationError = useMemo(() => validateRepRangeDrafts(drafts), [drafts]);
+  const canRemove = drafts.length > MIN_RANGES;
+  const canAdd = drafts.length < MAX_RANGES;
+  const rose = aurora.tones.rose;
 
-  const handleChangeDraft = (
-    index: number,
-    field: 'minReps' | 'maxReps',
-    value: string,
-  ) => {
+  const handleChangeDraft = (index: number, field: DraftField, value: string) => {
     const sanitizedValue = value.replace(/[^\d]/g, '');
     setDrafts((currentDrafts) =>
       currentDrafts.map((draft, draftIndex) =>
@@ -65,16 +121,8 @@ export const RepRangeEditorModal: React.FC<RepRangeEditorModalProps> = ({
     );
   };
 
-  const handleDeleteDraft = (index: number) => {
-    setDrafts((currentDrafts) => currentDrafts.filter((_, draftIndex) => draftIndex !== index));
-  };
-
-  const handleAddDraft = () => {
-    setDrafts((currentDrafts) => buildNextRepRangeDraft(currentDrafts));
-  };
-
   const handleSave = async () => {
-    if (validationError) {
+    if (validationError || isSaving) {
       return;
     }
 
@@ -82,243 +130,291 @@ export const RepRangeEditorModal: React.FC<RepRangeEditorModalProps> = ({
   };
 
   return (
-    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
-      <Pressable style={styles.overlay} onPress={onClose}>
-        <Pressable style={styles.card} onPress={(event) => event.stopPropagation()}>
-          <View style={styles.header}>
-            <View style={styles.headerCopy}>
-              <Text style={styles.title}>Editar rangos</Text>
-              <Text style={styles.subtitle}>
-                Ajusta los buckets de repeticiones que alimentan tus gráficas de carga.
-              </Text>
-            </View>
-            <TouchableOpacity onPress={onClose} style={styles.closeButton}>
-              <Ionicons name="close" size={20} color={theme.colors.icon} />
-            </TouchableOpacity>
-          </View>
+    <AuroraSheet visible={visible} onClose={onClose} topInset={88} dismissable={!isSaving} accessibilityLabel="Editar rangos">
+      <AuroraSheetHeader
+        title="Editar rangos"
+        subtitle="Ajusta los rangos de repeticiones que alimentan tus gráficas de carga."
+        onClose={onClose}
+        leading={<IconBadge icon="options-outline" tone="blue" variant="solid" size={44} />}
+      />
 
-          <ScrollView
-            style={styles.list}
-            contentContainerStyle={styles.listContent}
-            showsVerticalScrollIndicator={false}
+      <ScrollView
+        style={styles.scroll}
+        contentContainerStyle={styles.scrollContent}
+        keyboardShouldPersistTaps="handled"
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={[styles.scaleCard, { backgroundColor: aurora.surface2, borderColor: aurora.border }]}>
+          <AuroraSectionLabel>Así se reparten tus reps</AuroraSectionLabel>
+          <View
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+            onLayout={(event) => setScaleWidth(event.nativeEvent.layout.width)}
+            style={styles.scaleBar}
           >
             {drafts.map((draft, index) => (
-              <View key={`${draft.id}-${index}`} style={styles.rangeCard}>
-                <View style={styles.rangeCardHeader}>
-                  <View style={styles.labelRow}>
-                    <View
-                      style={[
-                        styles.colorDot,
-                        { backgroundColor: getRepRangeColor(aurora, index) },
-                      ]}
-                    />
-                    <Text style={styles.rangeLabel}>{buildRepRangeDraftLabel(draft)}</Text>
-                  </View>
-                  <TouchableOpacity
-                    onPress={() => handleDeleteDraft(index)}
-                    disabled={drafts.length <= 2}
-                    style={styles.deleteButton}
-                  >
-                    <Ionicons
-                      name="trash-outline"
-                      size={18}
-                      color={drafts.length <= 2 ? theme.colors.iconMuted : theme.colors.error}
-                    />
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.inputsRow}>
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Min</Text>
-                    <TextInput
-                      value={draft.minReps}
-                      onChangeText={(value) => handleChangeDraft(index, 'minReps', value)}
-                      keyboardType="number-pad"
-                      style={styles.input}
-                      placeholder="1"
-                      placeholderTextColor={theme.colors.textMuted}
-                    />
-                  </View>
-                  <View style={styles.inputGroup}>
-                    <Text style={styles.inputLabel}>Max</Text>
-                    <TextInput
-                      value={draft.maxReps}
-                      onChangeText={(value) => handleChangeDraft(index, 'maxReps', value)}
-                      keyboardType="number-pad"
-                      style={styles.input}
-                      placeholder={index === drafts.length - 1 ? 'Abierto' : '5'}
-                      placeholderTextColor={theme.colors.textMuted}
-                    />
-                  </View>
-                </View>
-              </View>
+              <Animated.View
+                key={`${draft.id}-${index}`}
+                layout={LinearTransition.duration(300)}
+                style={{ flex: getRepRangeDraftSpan(draft, SCALE_MAX), backgroundColor: getRepRangeColor(aurora, index) }}
+              />
             ))}
-
-            <TouchableOpacity
-              onPress={handleAddDraft}
-              activeOpacity={0.85}
-              disabled={drafts.length >= 6}
-              style={[styles.addButton, drafts.length >= 6 ? styles.addButtonDisabled : null]}
-            >
-              <Ionicons name="add-outline" size={18} color={theme.colors.primary} />
-              <Text style={styles.addButtonText}>Agregar rango</Text>
-            </TouchableOpacity>
-
-            {validationError ? <Text style={styles.errorText}>{validationError}</Text> : null}
-          </ScrollView>
-
-          <View style={styles.actionsRow}>
-            <Button title="Cancelar" variant="secondary" onPress={onClose} style={styles.actionButton} />
-            <Button
-              title="Guardar"
-              onPress={() => void handleSave()}
-              isLoading={isSaving}
-              disabled={!!validationError}
-              style={styles.actionButton}
-            />
           </View>
-        </Pressable>
-      </Pressable>
-    </Modal>
+          <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.scaleTicks}>
+            {scaleWidth > 0
+              ? SCALE_TICKS.map((tick) => {
+                  const isFirst = tick === 1;
+                  const isLast = tick === SCALE_MAX;
+                  const center = ((tick - 0.5) / SCALE_MAX) * scaleWidth;
+                  return (
+                    <Text
+                      key={tick}
+                      style={[
+                        styles.scaleTick,
+                        auroraFont('bold'),
+                        { color: aurora.faint },
+                        isFirst
+                          ? styles.scaleTickFirst
+                          : isLast
+                            ? styles.scaleTickLast
+                            : { left: center - 16 },
+                      ]}
+                    >
+                      {isLast ? `${tick}+` : tick}
+                    </Text>
+                  );
+                })
+              : null}
+          </View>
+        </View>
+
+        <View style={styles.rows}>
+          {drafts.map((draft, index) => {
+            const label = buildRepRangeDraftLabel(draft);
+            const isLast = index === drafts.length - 1;
+
+            return (
+              <View
+                key={`${draft.id}-${index}`}
+                style={[styles.row, { backgroundColor: aurora.surface2, borderColor: aurora.border }]}
+              >
+                <View style={[styles.swatch, { backgroundColor: getRepRangeColor(aurora, index) }]} />
+                <View style={styles.rowBody}>
+                  <Text style={[styles.rowLabel, auroraFont('extrabold'), { color: aurora.text }]}>{label}</Text>
+                  <View style={styles.fields}>
+                    <RepField
+                      label="Mín."
+                      value={draft.minReps}
+                      placeholder="1"
+                      editable={!isSaving}
+                      accessibilityLabel={`Mínimo de repeticiones del rango ${index + 1}`}
+                      onChangeText={(value) => handleChangeDraft(index, 'minReps', value)}
+                    />
+                    <RepField
+                      label="Máx."
+                      value={draft.maxReps}
+                      placeholder={isLast ? 'Abierto' : '5'}
+                      editable={!isSaving}
+                      accessibilityLabel={`Máximo de repeticiones del rango ${index + 1}`}
+                      onChangeText={(value) => handleChangeDraft(index, 'maxReps', value)}
+                    />
+                  </View>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Quitar el rango ${label}`}
+                  accessibilityState={{ disabled: !canRemove }}
+                  disabled={!canRemove || isSaving}
+                  onPress={() => setDrafts((current) => current.filter((_, draftIndex) => draftIndex !== index))}
+                  style={({ pressed }) => [styles.remove, { transform: [{ scale: pressed ? 0.95 : 1 }] }]}
+                >
+                  <Ionicons name="trash-outline" size={18} color={canRemove ? rose.ink : aurora.borderStrong} />
+                </Pressable>
+              </View>
+            );
+          })}
+        </View>
+
+        <AuroraButton
+          label={canAdd ? 'Agregar rango' : `Máximo ${MAX_RANGES} rangos`}
+          icon="add"
+          variant="outline"
+          tone={canAdd ? 'blue' : 'neutral'}
+          dashed
+          height={50}
+          disabled={!canAdd || isSaving}
+          onPress={() => setDrafts((current) => buildNextRepRangeDraft(current))}
+          style={styles.add}
+        />
+
+        {validationError ? (
+          <View
+            accessibilityRole="alert"
+            style={[styles.error, { backgroundColor: rose.soft, borderColor: rose.line }]}
+          >
+            <Ionicons name="alert-circle-outline" size={16} color={rose.ink} style={styles.errorIcon} />
+            <Text style={[styles.errorText, auroraFont('bold'), { color: rose.ink }]}>{validationError}</Text>
+          </View>
+        ) : null}
+      </ScrollView>
+
+      <View style={[styles.footer, { borderTopColor: aurora.border }]}>
+        <AuroraButton
+          label="Cancelar"
+          variant="outline"
+          tone="neutral"
+          disabled={isSaving}
+          onPress={onClose}
+          style={styles.cancel}
+        />
+        <AuroraButton
+          label={isSaving ? 'Guardando…' : 'Guardar'}
+          loading={isSaving}
+          disabled={!!validationError}
+          onPress={() => void handleSave()}
+          style={styles.save}
+        />
+      </View>
+    </AuroraSheet>
   );
 };
 
-const createStyles = (theme: AppTheme) =>
-  StyleSheet.create({
-    overlay: {
-      flex: 1,
-      backgroundColor: theme.colors.overlay,
-      justifyContent: 'flex-end',
-    },
-    card: {
-      maxHeight: '88%',
-      backgroundColor: theme.colors.surface,
-      borderTopLeftRadius: borderRadius.xl,
-      borderTopRightRadius: borderRadius.xl,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.lg,
-      paddingBottom: spacing.xl,
-    },
-    header: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-    },
-    headerCopy: {
-      flex: 1,
-    },
-    title: {
-      fontSize: fontSize.xl,
-      fontWeight: '700',
-      color: theme.colors.textPrimary,
-    },
-    subtitle: {
-      marginTop: spacing.xs,
-      fontSize: fontSize.sm,
-      color: theme.colors.textMuted,
-    },
-    closeButton: {
-      width: 34,
-      height: 34,
-      borderRadius: 17,
-      alignItems: 'center',
-      justifyContent: 'center',
-      backgroundColor: theme.colors.surfaceAlt,
-    },
-    list: {
-      marginTop: spacing.lg,
-    },
-    listContent: {
-      gap: spacing.md,
-    },
-    rangeCard: {
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.colors.surfaceAlt,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.md,
-    },
-    rangeCardHeader: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'space-between',
-    },
-    labelRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: spacing.sm,
-    },
-    colorDot: {
-      width: 12,
-      height: 12,
-      borderRadius: 6,
-    },
-    rangeLabel: {
-      fontSize: fontSize.base,
-      fontWeight: '700',
-      color: theme.colors.textPrimary,
-    },
-    deleteButton: {
-      width: 32,
-      height: 32,
-      alignItems: 'center',
-      justifyContent: 'center',
-    },
-    inputsRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
-      marginTop: spacing.md,
-    },
-    inputGroup: {
-      flex: 1,
-    },
-    inputLabel: {
-      fontSize: fontSize.xs,
-      color: theme.colors.textMuted,
-      marginBottom: spacing.xs,
-    },
-    input: {
-      borderRadius: borderRadius.md,
-      borderWidth: 1,
-      borderColor: theme.colors.inputBorder,
-      backgroundColor: theme.colors.inputBackground,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.sm,
-      fontSize: fontSize.base,
-      color: theme.colors.textPrimary,
-    },
-    addButton: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      gap: spacing.sm,
-      borderRadius: borderRadius.lg,
-      borderWidth: 1,
-      borderColor: theme.colors.primaryBorder,
-      backgroundColor: theme.colors.primarySoft,
-      paddingVertical: spacing.md,
-    },
-    addButtonDisabled: {
-      opacity: 0.5,
-    },
-    addButtonText: {
-      fontSize: fontSize.sm,
-      fontWeight: '700',
-      color: theme.colors.primary,
-    },
-    errorText: {
-      fontSize: fontSize.sm,
-      color: theme.colors.error,
-    },
-    actionsRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
-      marginTop: spacing.lg,
-    },
-    actionButton: {
-      flex: 1,
-    },
-  });
+const styles = StyleSheet.create({
+  scroll: {
+    flex: 1,
+  },
+  scrollContent: {
+    padding: 18,
+    paddingTop: 16,
+  },
+  scaleCard: {
+    padding: 14,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  scaleBar: {
+    flexDirection: 'row',
+    gap: 3,
+    height: 14,
+    marginTop: 12,
+    borderRadius: 7,
+    overflow: 'hidden',
+  },
+  scaleTicks: {
+    height: 16,
+    marginTop: 6,
+  },
+  scaleTick: {
+    position: 'absolute',
+    top: 0,
+    width: 32,
+    fontSize: 11,
+    lineHeight: 15,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+  scaleTickFirst: {
+    left: 0,
+    textAlign: 'left',
+  },
+  scaleTickLast: {
+    right: 0,
+    textAlign: 'right',
+  },
+  rows: {
+    gap: 8,
+    marginTop: 14,
+  },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    padding: 12,
+    borderRadius: 20,
+    borderWidth: 1,
+  },
+  swatch: {
+    width: 12,
+    alignSelf: 'stretch',
+    borderRadius: 6,
+  },
+  rowBody: {
+    flex: 1,
+    minWidth: 0,
+  },
+  rowLabel: {
+    fontSize: 15,
+    lineHeight: 20,
+    fontVariant: ['tabular-nums'],
+  },
+  fields: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 8,
+  },
+  fieldGroup: {
+    flex: 1,
+  },
+  fieldLabel: {
+    fontSize: 11,
+    lineHeight: 15,
+  },
+  field: {
+    height: 44,
+    marginTop: 4,
+    paddingHorizontal: 12,
+    justifyContent: 'center',
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  fieldInput: {
+    paddingVertical: 0,
+    fontSize: 16,
+    fontVariant: ['tabular-nums'],
+  },
+  remove: {
+    width: 44,
+    height: 44,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 13,
+  },
+  add: {
+    marginTop: 10,
+  },
+  error: {
+    flexDirection: 'row',
+    gap: 8,
+    marginTop: 12,
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderRadius: 13,
+    borderWidth: 1,
+  },
+  errorIcon: {
+    marginTop: 1,
+  },
+  errorText: {
+    flex: 1,
+    fontSize: 12.5,
+    lineHeight: 18,
+  },
+  footer: {
+    flexDirection: 'row',
+    gap: 10,
+    paddingTop: 12,
+    paddingHorizontal: 18,
+    paddingBottom: 14,
+    borderTopWidth: 1,
+  },
+  cancel: {
+    flex: 1,
+    alignSelf: 'auto',
+  },
+  save: {
+    flex: 1.4,
+    alignSelf: 'auto',
+  },
+});
 
 export default RepRangeEditorModal;
