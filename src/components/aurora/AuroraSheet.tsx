@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useCallback, useEffect, useMemo, useRef } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -12,12 +12,53 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import Animated, { FadeIn, SlideInDown, useReducedMotion } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, Keyframe, useReducedMotion } from 'react-native-reanimated';
 import { auroraFont, useAurora } from '../../theme/aurora';
 import { AuroraIconButton } from './AuroraButton';
 
 /** Veil the Aurora sheets and dialogs lay over the screen behind them. */
 export const AURORA_SCRIM = 'rgba(6, 12, 24, 0.5)';
+
+/**
+ * Wait between closing one modal and opening the next, or leaving the screen: iOS drops a modal
+ * presented while another one is still closing.
+ */
+export const AURORA_SHEET_HANDOFF_MS = 320;
+
+/** Runs a step once the modal that is closing has gone; a newer step replaces a pending one. */
+export const useSheetHandoff = () => {
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancel = useCallback(() => {
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+  }, []);
+
+  const after = useCallback(
+    (step: () => void) => {
+      cancel();
+      timer.current = setTimeout(() => {
+        timer.current = null;
+        step();
+      }, AURORA_SHEET_HANDOFF_MS);
+    },
+    [cancel],
+  );
+
+  useEffect(() => cancel, [cancel]);
+
+  return useMemo(() => ({ after, cancel }), [after, cancel]);
+};
+
+// The boards' «sheet» keyframes: a 40 px rise while it fades in. It moves by transform only: an
+// entering slide that animates the layout position (SlideInDown) lands one status bar too high
+// inside an Android modal drawn under the status bar.
+const SHEET_ENTERING = new Keyframe({
+  0: { opacity: 0, transform: [{ translateY: 40 }] },
+  100: { opacity: 1, transform: [{ translateY: 0 }], easing: Easing.bezier(0.22, 1, 0.36, 1) },
+}).duration(450);
 
 type AuroraSheetProps = {
   visible: boolean;
@@ -83,7 +124,7 @@ export const AuroraSheet = ({
         <Animated.View
           accessibilityViewIsModal
           accessibilityLabel={accessibilityLabel}
-          entering={reduceMotion ? FadeIn : SlideInDown.springify().damping(20).stiffness(180)}
+          entering={reduceMotion ? FadeIn : SHEET_ENTERING}
           style={[
             styles.sheet,
             {

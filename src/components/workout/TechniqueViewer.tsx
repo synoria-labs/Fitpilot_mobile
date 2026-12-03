@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useId, useMemo, useRef, useState } from 'react';
 import { Image, Modal, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Defs, Path, Pattern, Rect } from 'react-native-svg';
@@ -6,7 +6,7 @@ import Animated, { Easing, FadeInDown, useReducedMotion } from 'react-native-rea
 import { auroraFont, useAurora } from '../../theme/aurora';
 import type { ExerciseMedia } from '../../types';
 import { resolveTechniqueMedia, type ResolvedTechniqueMedia } from '../../utils/exerciseTechnique';
-import { AURORA_SCRIM, AuroraButton, AuroraIconButton, AuroraSectionLabel } from '../aurora';
+import { AURORA_SCRIM, AuroraButton, AuroraIconButton, AuroraSectionLabel, useSheetHandoff } from '../aurora';
 import { toSvgId } from '../aurora/AuroraBackdrop';
 import { VideoPlayerModal, YouTubePlayerModal } from '../video';
 
@@ -21,32 +21,20 @@ export type TechniqueViewerState = {
   close: () => void;
 };
 
-// One modal has to be gone before the next one is presented, or iOS drops the second.
-const HANDOFF_MS = 320;
-
 /** What an exercise has to show its technique, and which of its viewers is open. */
 export const useTechniqueViewer = (source: ExerciseMedia | null | undefined): TechniqueViewerState => {
   const media = useMemo(() => resolveTechniqueMedia(source), [source]);
   const [mode, setMode] = useState<TechniqueMode>(null);
   const modeRef = useRef<TechniqueMode>(null);
-  const handoff = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const handoff = useSheetHandoff();
 
-  const show = useCallback((next: TechniqueMode) => {
-    if (handoff.current) {
-      clearTimeout(handoff.current);
-      handoff.current = null;
-    }
-    modeRef.current = next;
-    setMode(next);
-  }, []);
-
-  useEffect(
-    () => () => {
-      if (handoff.current) {
-        clearTimeout(handoff.current);
-      }
+  const show = useCallback(
+    (next: TechniqueMode) => {
+      handoff.cancel();
+      modeRef.current = next;
+      setMode(next);
     },
-    [],
+    [handoff],
   );
 
   const openVideo = useCallback(() => {
@@ -54,9 +42,10 @@ export const useTechniqueViewer = (source: ExerciseMedia | null | undefined): Te
       show('video');
       return;
     }
+    // One modal has to be gone before the next one is presented.
     show(null);
-    handoff.current = setTimeout(() => show('video'), HANDOFF_MS);
-  }, [show]);
+    handoff.after(() => show('video'));
+  }, [handoff, show]);
   const openPreview = useCallback(() => show(media.gifUrl ? 'gif' : 'video'), [media.gifUrl, show]);
   const close = useCallback(() => show(null), [show]);
 

@@ -36,9 +36,11 @@ import {
   SlantedCapsule,
   getSlantedCapsuleBox,
   slantShift,
+  useSheetHandoff,
   type AuroraIconName,
 } from '../../src/components/aurora';
 import {
+  AbandonSheet,
   CardioTimerModal,
   ExerciseCard,
   ExerciseSummaryRow,
@@ -52,7 +54,13 @@ import {
 import { useWorkoutExecutionController } from '../../src/hooks/useWorkoutExecutionController';
 import { useWorkoutStore } from '../../src/store/workoutStore';
 import { auroraFont, auroraType, useAurora, type AuroraTone } from '../../src/theme/aurora';
-import type { CurrentWorkoutState, DayExercise, ExercisePhase, ExerciseProgress } from '../../src/types';
+import type {
+  AbandonReason,
+  CurrentWorkoutState,
+  DayExercise,
+  ExercisePhase,
+  ExerciseProgress,
+} from '../../src/types';
 import {
   formatLocalDate,
   formatLocalShortWeekday,
@@ -305,7 +313,11 @@ export default function WorkoutSessionScreen() {
   const workoutTrainingDay = currentWorkout?.training_day ?? null;
   const [collapsedPhases, setCollapsedPhases] = useState<Set<ExercisePhase>>(new Set());
   const [sheet, setSheet] = useState<SessionSheetKind | null>(null);
-  const [sheetBusy, setSheetBusy] = useState<'finish' | 'abandon' | null>(null);
+  const [finishing, setFinishing] = useState(false);
+  // The step that asks why the client stops, after «Abandonar entrenamiento».
+  const [abandonOpen, setAbandonOpen] = useState(false);
+  const [abandonStatus, setAbandonStatus] = useState<'idle' | 'saving' | 'failed'>('idle');
+  const handoff = useSheetHandoff();
   const [footerHeight, setFooterHeight] = useState(0);
   const [isScrolled, setIsScrolled] = useState(false);
   const scrollRef = useRef<ScrollView>(null);
@@ -350,10 +362,11 @@ export default function WorkoutSessionScreen() {
   }, [loadWorkoutState, workoutLogId]);
 
   useEffect(() => {
-    if (error) {
+    // The abandon step reports its own failure inside the sheet.
+    if (error && !abandonOpen) {
       Alert.alert('Error', error, [{ text: 'OK', onPress: clearError }]);
     }
-  }, [clearError, error]);
+  }, [abandonOpen, clearError, error]);
 
   const navigateToOrigin = useCallback(() => {
     if (router.canGoBack()) {
@@ -477,24 +490,43 @@ export default function WorkoutSessionScreen() {
   }, [closeWorkout, isHistoricalEditMode, isLoading, isSavingSet, navigateToOrigin]);
 
   const handleFinishLiveWorkout = useCallback(async () => {
-    setSheetBusy('finish');
+    setFinishing(true);
     const didCloseWorkout = await closeWorkout();
-    setSheetBusy(null);
+    setFinishing(false);
     if (didCloseWorkout) {
       setSheet(null);
       navigateToOrigin();
     }
   }, [closeWorkout, navigateToOrigin]);
 
-  const handleAbandonWorkout = useCallback(async () => {
-    setSheetBusy('abandon');
-    const didAbandonWorkout = await abandonWorkout();
-    setSheetBusy(null);
-    if (didAbandonWorkout) {
-      setSheet(null);
-      navigateToOrigin();
-    }
-  }, [abandonWorkout, navigateToOrigin]);
+  // The exit sheet gives way to the step that asks why.
+  const openAbandonStep = useCallback(() => {
+    setSheet(null);
+    setAbandonStatus('idle');
+    handoff.after(() => setAbandonOpen(true));
+  }, [handoff]);
+
+  const handleAbandonWorkout = useCallback(
+    async (reason: AbandonReason, notes: string) => {
+      setAbandonStatus('saving');
+      const didAbandonWorkout = await abandonWorkout(reason, notes || undefined);
+      if (didAbandonWorkout) {
+        setAbandonOpen(false);
+        setAbandonStatus('idle');
+        navigateToOrigin();
+        return;
+      }
+      setAbandonStatus('failed');
+      clearError();
+    },
+    [abandonWorkout, clearError, navigateToOrigin],
+  );
+
+  // «Escribirle»: the session stays open and the chat with the coach opens.
+  const handleMessageCoach = useCallback(() => {
+    setAbandonOpen(false);
+    handoff.after(() => router.navigate('/(tabs)/chat'));
+  }, [handoff]);
 
   const handleGoBack = useCallback(() => {
     if (isReviewMode) {
@@ -884,14 +916,27 @@ export default function WorkoutSessionScreen() {
       <SessionSheet
         kind={sheet}
         stats={sheetStats}
-        busy={sheetBusy}
+        finishing={finishing}
         onClose={() => setSheet(null)}
         onSaveAndExit={() => {
           setSheet(null);
           navigateToOrigin();
         }}
-        onAbandon={() => void handleAbandonWorkout()}
+        onAbandon={openAbandonStep}
         onFinish={() => void handleFinishLiveWorkout()}
+      />
+
+      <AbandonSheet
+        visible={abandonOpen}
+        sessionName={currentWorkout.training_day_name}
+        doneSets={totals.doneSets}
+        totalSets={totals.sets}
+        elapsedSeconds={elapsedSeconds}
+        saving={abandonStatus === 'saving'}
+        failed={abandonStatus === 'failed'}
+        onClose={() => setAbandonOpen(false)}
+        onAbandon={(reason, notes) => void handleAbandonWorkout(reason, notes)}
+        onMessageCoach={handleMessageCoach}
       />
 
       <AuroraNotice visible={toastState.visible} config={toastState.config} onHide={actions.hideToast} />

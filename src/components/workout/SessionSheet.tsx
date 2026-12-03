@@ -15,11 +15,12 @@ type SessionSheetProps = {
   kind: SessionSheetKind | null;
   /** Where the session stands: sets, exercises and time. */
   stats: SessionSheetStat[];
-  /** The answer being carried out, so its button waits and the others hold. */
-  busy?: 'finish' | 'abandon' | null;
+  /** The session is being closed: «Finalizar» waits and the rest hold. */
+  finishing?: boolean;
   onClose: () => void;
   /** Leaves the session open to come back to it later. */
   onSaveAndExit: () => void;
+  /** Opens the step that asks why the client stops. */
   onAbandon: () => void;
   onFinish: () => void;
 };
@@ -41,7 +42,7 @@ const COPY: Record<SessionSheetKind, { title: string; text: string; cancel: stri
 export const SessionSheet = ({
   kind,
   stats,
-  busy = null,
+  finishing = false,
   onClose,
   onSaveAndExit,
   onAbandon,
@@ -55,10 +56,9 @@ export const SessionSheet = ({
   }
   const shownKind = kind ?? lastKind.current;
   const copy = COPY[shownKind];
-  const isBusy = busy != null;
 
   return (
-    <AuroraSheet visible={kind != null} onClose={onClose} dismissable={!isBusy} accessibilityLabel={copy.title}>
+    <AuroraSheet visible={kind != null} onClose={onClose} dismissable={!finishing} accessibilityLabel={copy.title}>
       <View style={styles.content}>
         <Text accessibilityRole="header" style={[styles.title, auroraFont('extrabold'), { color: aurora.text }]}>
           {copy.title}
@@ -93,7 +93,7 @@ export const SessionSheet = ({
             label="Finalizar"
             icon="checkmark"
             height={54}
-            loading={busy === 'finish'}
+            loading={finishing}
             onPress={onFinish}
             style={styles.primary}
           />
@@ -103,7 +103,6 @@ export const SessionSheet = ({
               label="Guardar y salir"
               icon="save-outline"
               height={54}
-              disabled={isBusy}
               onPress={onSaveAndExit}
               style={styles.primary}
             />
@@ -113,7 +112,6 @@ export const SessionSheet = ({
               variant="soft"
               tone="rose"
               height={50}
-              loading={busy === 'abandon'}
               onPress={onAbandon}
               style={styles.secondary}
             />
@@ -124,7 +122,7 @@ export const SessionSheet = ({
           variant="ghost"
           tone="neutral"
           height={48}
-          disabled={isBusy}
+          disabled={finishing}
           onPress={onClose}
           style={styles.cancel}
         />

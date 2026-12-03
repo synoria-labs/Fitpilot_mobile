@@ -9,7 +9,14 @@ export { AuroraPill } from './AuroraPill';
 export { PingDot, PulseHalo } from './AuroraPulse';
 export { AuroraRing } from './AuroraRing';
 export { AuroraSegmented, type AuroraSegmentOption } from './AuroraSegmented';
-export { AURORA_SCRIM, AuroraSectionLabel, AuroraSheet, AuroraSheetHeader } from './AuroraSheet';
+export {
+  AURORA_SCRIM,
+  AURORA_SHEET_HANDOFF_MS,
+  AuroraSectionLabel,
+  AuroraSheet,
+  AuroraSheetHeader,
+  useSheetHandoff,
+} from './AuroraSheet';
 export { AuroraTopScrim } from './AuroraTopScrim';
 export { ReadinessRing } from './ReadinessRing';
 export { SlantedCapsule, getSlantedCapsuleBox, slantShift } from './SlantedCapsule';

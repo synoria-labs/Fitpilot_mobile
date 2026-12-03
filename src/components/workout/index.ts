@@ -5,5 +5,5 @@ export { MovementTimerModal } from './MovementTimerModal';
 export { RestTimer } from './RestTimer';
 export { ProgressStepper } from './ProgressStepper';
 export { PhaseSeparator } from './PhaseSeparator';
-export { AbandonModal } from './AbandonModal';
+export { AbandonSheet } from './AbandonSheet';
 export { SessionSheet, type SessionSheetKind, type SessionSheetStat } from './SessionSheet';
