@@ -1,20 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, {
-  Easing,
-  useAnimatedStyle,
-  useReducedMotion,
-  useSharedValue,
-  withDelay,
-  withTiming,
-} from 'react-native-reanimated';
 import type { RepRangeBucket, RepRangeChartPoint } from '../../types';
 import { auroraFont, auroraType, getRepRangeColor, useAurora } from '../../theme/aurora';
 import { AuroraCard } from '../aurora';
 import { formatLocalDate, formatLocalShortDate, getStartOfLocalWeekDateKey } from '../../utils/date';
 import { formatDecimal } from '../../utils/formatters';
-import { formatTons } from '../../utils/workoutAnalytics';
+import { formatRepRangeLabel, formatTons } from '../../utils/workoutAnalytics';
+import { GrowingStack } from './GrowingStack';
 
 interface RepRangeVolumeChartProps {
   points: RepRangeChartPoint[];
@@ -30,33 +23,6 @@ const MAX_STACK = 150;
 const COLUMN = 54;
 const STACK = 40;
 const SCROLL_GAP = 12;
-const GROW_EASING = Easing.bezier(0.22, 1, 0.36, 1);
-
-/** The stack rises from the baseline once, when its column first shows these numbers. */
-const GrowingStack = ({
-  delay,
-  children,
-  style,
-}: {
-  delay: number;
-  children: React.ReactNode;
-  style: StyleProp<ViewStyle>;
-}) => {
-  const reduceMotion = useReducedMotion();
-  const progress = useSharedValue(reduceMotion ? 1 : 0);
-
-  useEffect(() => {
-    if (reduceMotion) {
-      progress.value = 1;
-      return;
-    }
-    progress.value = withDelay(delay, withTiming(1, { duration: 800, easing: GROW_EASING }));
-  }, [delay, progress, reduceMotion]);
-
-  const growStyle = useAnimatedStyle(() => ({ transform: [{ scaleY: progress.value }] }));
-
-  return <Animated.View style={[style, styles.growOrigin, growStyle]}>{children}</Animated.View>;
-};
 
 /** Volumen semanal con carga, apilado por rango de repeticiones. */
 export function RepRangeVolumeChart({
@@ -177,7 +143,7 @@ export function RepRangeVolumeChart({
             <Pressable
               key={bucket.id}
               accessibilityRole="button"
-              accessibilityLabel={`Filtrar por ${bucket.label} repeticiones`}
+              accessibilityLabel={`Filtrar por ${formatRepRangeLabel(bucket.label)} repeticiones`}
               accessibilityState={{ selected, disabled: !onSelectBucket }}
               disabled={!onSelectBucket}
               hitSlop={6}
@@ -199,7 +165,7 @@ export function RepRangeVolumeChart({
                   { color: selected ? aurora.tones.blue.ink : aurora.muted },
                 ]}
               >
-                {bucket.label}
+                {formatRepRangeLabel(bucket.label)}
               </Text>
             </Pressable>
           );
@@ -245,7 +211,7 @@ export function RepRangeVolumeChart({
       <View style={[styles.hint, { backgroundColor: aurora.surface2 }]}>
         <Text style={[styles.hintText, auroraFont('medium'), { color: aurora.muted }]}>
           {hasData && dominant && dominant.volume > 0
-            ? `El ${dominant.bucket.label} domina tu volumen en este periodo. `
+            ? `El ${formatRepRangeLabel(dominant.bucket.label)} domina tu volumen en este periodo. `
             : ''}
           {onSelectBucket
             ? 'Toca un rango para filtrar ejercicios y sesiones.'
@@ -344,9 +310,6 @@ const styles = StyleSheet.create({
   },
   currentStack: {
     opacity: 0.55,
-  },
-  growOrigin: {
-    transformOrigin: 'bottom',
   },
   topSegment: {
     borderTopLeftRadius: 6,

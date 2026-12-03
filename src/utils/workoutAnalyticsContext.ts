@@ -92,9 +92,12 @@ const compareMicrocyclesDesc = (left: Microcycle, right: Microcycle) =>
   (right.week_number ?? 0) - (left.week_number ?? 0) ||
   compareNumericIdDesc(left.id, right.id);
 
-const buildBlockTitle = (mesocycle: Mesocycle) => `Bloque ${mesocycle.block_number}`;
+// The API can leave out a cycle's position; the name the coach gave it stands in for it.
+const buildBlockTitle = (mesocycle: Mesocycle) =>
+  mesocycle.block_number != null ? `Bloque ${mesocycle.block_number}` : mesocycle.name?.trim() || 'Bloque';
 
-const buildMicrocycleTitle = (microcycle: Microcycle) => `Microciclo ${microcycle.week_number}`;
+const buildMicrocycleTitle = (microcycle: Microcycle) =>
+  microcycle.week_number != null ? `Microciclo ${microcycle.week_number}` : microcycle.name?.trim() || 'Microciclo';
 
 const buildBlockSubtitle = (program: WorkoutAnalyticsHistoricalProgram, mesocycle: Mesocycle) => {
   const blockTitle = buildBlockTitle(mesocycle);

@@ -1,17 +1,7 @@
-import React, { useEffect, useId } from 'react';
-import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Defs, LinearGradient as SvgLinearGradient, Stop } from 'react-native-svg';
-import Animated, {
-  Easing,
-  useAnimatedProps,
-  useReducedMotion,
-  useSharedValue,
-  withTiming,
-} from 'react-native-reanimated';
+import React from 'react';
+import { StyleSheet, Text } from 'react-native';
 import { auroraFont, useAurora, type AuroraTone } from '../../theme/aurora';
-import { toSvgId } from './AuroraBackdrop';
-
-const AnimatedCircle = Animated.createAnimatedComponent(Circle);
+import { AuroraRing } from './AuroraRing';
 
 type ReadinessRingProps = {
   /** 0–100, or null when there is no score yet. */
@@ -26,55 +16,17 @@ type ReadinessRingProps = {
 /** A score as a ring that fills on appear, drawn in its tone's gradient. */
 export const ReadinessRing = ({ score, tone, size = 64, stroke = 6, label }: ReadinessRingProps) => {
   const aurora = useAurora();
-  const reduceMotion = useReducedMotion();
-  const gradientId = toSvgId(useId());
   const colors = aurora.tones[tone];
-  const radius = (size - stroke) / 2;
-  const circumference = 2 * Math.PI * radius;
-  const target = score == null ? 0 : Math.min(100, Math.max(0, score)) / 100;
-  const progress = useSharedValue(reduceMotion ? target : 0);
-
-  useEffect(() => {
-    progress.value = reduceMotion
-      ? target
-      : withTiming(target, { duration: 900, easing: Easing.out(Easing.cubic) });
-  }, [progress, reduceMotion, target]);
-
-  const arcProps = useAnimatedProps(() => ({
-    strokeDashoffset: circumference * (1 - progress.value),
-  }));
 
   return (
-    <View style={{ width: size, height: size, alignItems: 'center', justifyContent: 'center' }}>
-      <Svg width={size} height={size} style={styles.svg}>
-        <Defs>
-          <SvgLinearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
-            <Stop offset="0" stopColor={colors.tone} />
-            <Stop offset="1" stopColor={colors.tone2} />
-          </SvgLinearGradient>
-        </Defs>
-        <Circle
-          cx={size / 2}
-          cy={size / 2}
-          r={radius}
-          stroke={aurora.surface3}
-          strokeWidth={stroke}
-          fill="none"
-        />
-        {score != null ? (
-          <AnimatedCircle
-            cx={size / 2}
-            cy={size / 2}
-            r={radius}
-            stroke={`url(#${gradientId})`}
-            strokeWidth={stroke}
-            strokeLinecap="round"
-            strokeDasharray={`${circumference} ${circumference}`}
-            fill="none"
-            animatedProps={arcProps}
-          />
-        ) : null}
-      </Svg>
+    <AuroraRing
+      progress={score == null ? null : score / 100}
+      size={size}
+      stroke={stroke}
+      colors={[colors.tone, colors.tone2]}
+      trackColor={aurora.surface3}
+      fillOnAppear
+    >
       <Text
         style={[
           auroraFont('extrabold'),
@@ -84,15 +36,11 @@ export const ReadinessRing = ({ score, tone, size = 64, stroke = 6, label }: Rea
       >
         {label ?? (score == null ? '—' : Math.round(score))}
       </Text>
-    </View>
+    </AuroraRing>
   );
 };
 
 const styles = StyleSheet.create({
-  svg: {
-    position: 'absolute',
-    transform: [{ rotate: '-90deg' }],
-  },
   value: {
     fontVariant: ['tabular-nums'],
   },

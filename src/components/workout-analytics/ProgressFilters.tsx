@@ -1,57 +1,17 @@
 import React, { useState } from 'react';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import Animated, { FadeIn, SlideInDown, useReducedMotion } from 'react-native-reanimated';
 import { WORKOUT_ANALYTICS_RANGE_OPTIONS } from '../../constants/workoutAnalytics';
 import { auroraFont, auroraType, useAurora } from '../../theme/aurora';
 import type { WorkoutAnalyticsRange, WorkoutAnalyticsScopeKind } from '../../types';
 import { getWorkoutAnalyticsRangeOption } from '../../utils/workoutAnalytics';
+import { AuroraButton, AuroraIconButton, AuroraSectionLabel, AuroraSheet } from '../aurora';
 
 const PLAN_SCOPES: { id: Exclude<WorkoutAnalyticsScopeKind, 'range'>; label: string; hint: string }[] = [
   { id: 'microcycle', label: 'Microciclo', hint: 'Una semana del plan' },
   { id: 'mesocycle', label: 'Bloque', hint: 'Un bloque completo' },
   { id: 'program', label: 'Programa', hint: 'Todo el programa' },
 ];
-
-type SheetOption = {
-  key: string;
-  label: string;
-  hint?: string;
-  selected: boolean;
-  onPress: () => void;
-};
-
-const SheetOptionRow = ({ option, last }: { option: SheetOption; last: boolean }) => {
-  const aurora = useAurora();
-
-  return (
-    <Pressable
-      accessibilityRole="radio"
-      accessibilityState={{ checked: option.selected }}
-      onPress={option.onPress}
-      style={({ pressed }) => [
-        styles.option,
-        { borderBottomColor: aurora.border, borderBottomWidth: last ? 0 : StyleSheet.hairlineWidth },
-        pressed ? { backgroundColor: aurora.surface2 } : null,
-      ]}
-    >
-      <View style={styles.optionCopy}>
-        <Text style={[styles.optionLabel, auroraFont(option.selected ? 'bold' : 'semibold'), { color: aurora.text }]}>
-          {option.label}
-        </Text>
-        {option.hint ? (
-          <Text style={[auroraType.caption, { color: aurora.faint }]}>{option.hint}</Text>
-        ) : null}
-      </View>
-      {option.selected ? (
-        <View style={[styles.check, { backgroundColor: aurora.tones.blue.soft }]}>
-          <Ionicons name="checkmark" size={16} color={aurora.tones.blue.ink} />
-        </View>
-      ) : null}
-    </Pressable>
-  );
-};
 
 /**
  * El botón del periodo y la píldora del programa. Las opciones de experto (microciclo, bloque,
@@ -73,32 +33,10 @@ export function ProgressFilters({
   onScopeChange: (scope: WorkoutAnalyticsScopeKind) => void;
 }) {
   const aurora = useAurora();
-  const insets = useSafeAreaInsets();
-  const reduceMotion = useReducedMotion();
   const [open, setOpen] = useState(false);
+  const blue = aurora.tones.blue;
   const periodLabel = scope === 'range' ? getWorkoutAnalyticsRangeOption(range).longLabel : scopeLabel || 'Tu plan';
   const close = () => setOpen(false);
-
-  const rangeOptions: SheetOption[] = WORKOUT_ANALYTICS_RANGE_OPTIONS.map((option) => ({
-    key: option.value,
-    label: option.longLabel,
-    selected: scope === 'range' && range === option.value,
-    onPress: () => {
-      onRangeChange(option.value);
-      onScopeChange('range');
-      close();
-    },
-  }));
-  const planOptions: SheetOption[] = PLAN_SCOPES.map((item) => ({
-    key: item.id,
-    label: item.label,
-    hint: item.hint,
-    selected: scope === item.id,
-    onPress: () => {
-      onScopeChange(item.id);
-      close();
-    },
-  }));
 
   return (
     <>
@@ -118,7 +56,7 @@ export function ProgressFilters({
             },
           ]}
         >
-          <Ionicons name="calendar-outline" size={16} color={aurora.tones.blue.tone} />
+          <Ionicons name="calendar-outline" size={16} color={blue.tone} />
           <Text numberOfLines={1} style={[styles.periodLabel, auroraFont('bold'), { color: aurora.text }]}>
             {periodLabel}
           </Text>
@@ -129,50 +67,89 @@ export function ProgressFilters({
             accessibilityRole="button"
             accessibilityLabel={`Programa ${programName}. Ver opciones del plan`}
             onPress={() => setOpen(true)}
-            style={[styles.program, { backgroundColor: aurora.tones.blue.soft }]}
+            style={[styles.program, { backgroundColor: blue.soft }]}
           >
-            <Text numberOfLines={1} style={[styles.programLabel, auroraFont('bold'), { color: aurora.tones.blue.ink }]}>
+            <Text numberOfLines={1} style={[styles.programLabel, auroraFont('bold'), { color: blue.ink }]}>
               {programName}
             </Text>
           </Pressable>
         ) : null}
       </View>
 
-      <Modal visible={open} transparent animationType="fade" statusBarTranslucent onRequestClose={close}>
-        <View style={styles.overlay}>
-          <Pressable style={StyleSheet.absoluteFill} accessibilityRole="button" accessibilityLabel="Cerrar" onPress={close} />
-          <Animated.View
-            accessibilityViewIsModal
-            entering={reduceMotion ? FadeIn : SlideInDown.springify().damping(20).stiffness(180)}
-            style={[
-              styles.sheet,
-              { backgroundColor: aurora.surface, paddingBottom: insets.bottom + 16, boxShadow: aurora.shadowLg },
-            ]}
-          >
-            <View style={[styles.grabber, { backgroundColor: aurora.borderStrong }]} />
-            <View style={styles.sheetHeader}>
-              <Text style={[auroraType.title, { color: aurora.text }]}>Periodo de progreso</Text>
-              <Pressable accessibilityRole="button" accessibilityLabel="Cerrar" hitSlop={8} onPress={close} style={styles.close}>
-                <Ionicons name="close" size={22} color={aurora.muted} />
-              </Pressable>
-            </View>
-            <ScrollView showsVerticalScrollIndicator={false}>
-              <Text style={[auroraType.label, styles.sectionLabel, { color: aurora.faint }]}>Por periodo</Text>
-              <View accessibilityRole="radiogroup">
-                {rangeOptions.map((option, index) => (
-                  <SheetOptionRow key={option.key} option={option} last={index === rangeOptions.length - 1} />
-                ))}
-              </View>
-              <Text style={[auroraType.label, styles.sectionLabel, { color: aurora.faint }]}>Explorar tu plan</Text>
-              <View accessibilityRole="radiogroup">
-                {planOptions.map((option, index) => (
-                  <SheetOptionRow key={option.key} option={option} last={index === planOptions.length - 1} />
-                ))}
-              </View>
-            </ScrollView>
-          </Animated.View>
+      <AuroraSheet visible={open} onClose={close} maxHeightRatio={0.86} accessibilityLabel="Periodo de progreso">
+        <View style={styles.sheetHeader}>
+          <Text accessibilityRole="header" style={[styles.sheetTitle, auroraFont('extrabold'), { color: aurora.text }]}>
+            Periodo de progreso
+          </Text>
+          <AuroraIconButton icon="close" accessibilityLabel="Cerrar" onPress={close} />
         </View>
-      </Modal>
+
+        <ScrollView contentContainerStyle={styles.sheetBody} showsVerticalScrollIndicator={false}>
+          <AuroraSectionLabel style={styles.sectionLabel}>Por periodo</AuroraSectionLabel>
+          <View accessibilityRole="radiogroup" accessibilityLabel="Por periodo" style={styles.periodGrid}>
+            {WORKOUT_ANALYTICS_RANGE_OPTIONS.map((option) => {
+              const selected = scope === 'range' && range === option.value;
+              return (
+                <AuroraButton
+                  key={option.value}
+                  choice
+                  // Los periodos por semanas van de dos en dos; «Todo el historial» ocupa su fila.
+                  label={option.weeks ? `${option.weeks} semanas` : option.longLabel}
+                  accessibilityLabel={option.longLabel}
+                  variant={selected ? 'solid' : 'outline'}
+                  tone={selected ? 'blue' : 'neutral'}
+                  height={48}
+                  onPress={() => {
+                    onRangeChange(option.value);
+                    onScopeChange('range');
+                    close();
+                  }}
+                  style={option.weeks ? styles.periodOption : styles.periodOptionWide}
+                />
+              );
+            })}
+          </View>
+
+          <AuroraSectionLabel style={styles.sectionLabel}>Explorar tu plan</AuroraSectionLabel>
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Explorar tu plan"
+            style={[styles.planList, { backgroundColor: aurora.surface2, borderColor: aurora.border }]}
+          >
+            {PLAN_SCOPES.map((item, index) => {
+              const selected = scope === item.id;
+              return (
+                <Pressable
+                  key={item.id}
+                  accessibilityRole="radio"
+                  accessibilityState={{ checked: selected }}
+                  accessibilityLabel={`${item.label}. ${item.hint}`}
+                  onPress={() => {
+                    onScopeChange(item.id);
+                    close();
+                  }}
+                  style={({ pressed }) => [
+                    styles.planOption,
+                    {
+                      borderBottomColor: aurora.border,
+                      borderBottomWidth: index === PLAN_SCOPES.length - 1 ? 0 : 1,
+                    },
+                    pressed ? { backgroundColor: aurora.surface3 } : null,
+                  ]}
+                >
+                  <View style={styles.planCopy}>
+                    <Text style={[styles.planLabel, auroraFont('bold'), { color: aurora.text }]}>{item.label}</Text>
+                    <Text style={[auroraType.caption, styles.planHint, { color: aurora.faint }]}>{item.hint}</Text>
+                  </View>
+                  <View style={[styles.radio, { borderColor: selected ? blue.tone : aurora.borderStrong }]}>
+                    {selected ? <View style={[styles.radioDot, { backgroundColor: blue.tone }]} /> : null}
+                  </View>
+                </Pressable>
+              );
+            })}
+          </View>
+        </ScrollView>
+      </AuroraSheet>
     </>
   );
 }
@@ -210,60 +187,78 @@ const styles = StyleSheet.create({
   programLabel: {
     fontSize: 12,
   },
-  overlay: {
-    flex: 1,
-    justifyContent: 'flex-end',
-    backgroundColor: 'rgba(2, 6, 23, 0.55)',
-  },
-  sheet: {
-    maxHeight: '86%',
-    paddingHorizontal: 22,
-    paddingTop: 10,
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-  },
-  grabber: {
-    alignSelf: 'center',
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 8,
-  },
   sheetHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 14,
+    paddingHorizontal: 18,
   },
-  close: {
-    width: 44,
-    height: 44,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: -10,
+  sheetTitle: {
+    flex: 1,
+    fontSize: 20,
+    lineHeight: 25,
+  },
+  sheetBody: {
+    paddingHorizontal: 18,
+    paddingBottom: 18,
   },
   sectionLabel: {
-    marginTop: 14,
-    marginBottom: 4,
+    marginTop: 16,
+    marginBottom: 8,
+    marginHorizontal: 2,
   },
-  option: {
+  periodGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  periodOption: {
+    alignSelf: 'auto',
+    flexGrow: 1,
+    flexBasis: '45%',
+  },
+  periodOptionWide: {
+    alignSelf: 'auto',
+    flexBasis: '100%',
+  },
+  planList: {
+    borderRadius: 20,
+    borderWidth: 1,
+    overflow: 'hidden',
+  },
+  planOption: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
-    minHeight: 52,
+    minHeight: 60,
     paddingVertical: 10,
+    paddingHorizontal: 14,
   },
-  optionCopy: {
+  planCopy: {
     flex: 1,
-    gap: 2,
+    minWidth: 0,
   },
-  optionLabel: {
+  planLabel: {
     fontSize: 15,
+    lineHeight: 20,
   },
-  check: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  planHint: {
+    marginTop: 1,
+    fontSize: 12.5,
+  },
+  radio: {
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    borderWidth: 2,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  radioDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
   },
 });

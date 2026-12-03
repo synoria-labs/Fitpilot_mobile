@@ -1,4 +1,4 @@
-import type { DayExercise, EffortType } from '../types';
+import type { DayExercise, EffortType, ExerciseClass, ExercisePhase } from '../types';
 
 /**
  * Round a number and group its thousands the Mexican way: 2150 → "2,150"
@@ -40,12 +40,14 @@ export function normalizeText(value: string | null | undefined): string {
 }
 
 /**
- * Format seconds to MM:SS string
+ * Seconds as a clock: 75 → "1:15", 3_840 → "1:04:00"
  */
 export function formatTime(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const total = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = (total % 60).toString().padStart(2, '0');
+  return hours > 0 ? `${hours}:${mins.toString().padStart(2, '0')}:${secs}` : `${mins}:${secs}`;
 }
 
 /**
@@ -58,6 +60,23 @@ export function formatDuration(minutes: number): string {
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
   return mins > 0 ? `${hours}h ${mins} min` : `${hours}h`;
+}
+
+/**
+ * Hours and minutes with their units apart: 66 → "1 h 6 min", 45 → "45 min"
+ */
+export function formatHoursMinutes(totalMinutes: number): string {
+  const rounded = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  return hours > 0 ? `${hours} h ${minutes} min` : `${minutes} min`;
+}
+
+/**
+ * Minutes a session of that many sets usually takes, at three minutes a set
+ */
+export function estimateSessionMinutes(totalSets: number): number {
+  return Math.round(totalSets * 3);
 }
 
 /**
@@ -126,6 +145,48 @@ export function formatDistanceMeters(distanceMeters: number): string {
   return `${formatCompactNumber(distanceMeters)} m`;
 }
 
+/**
+ * The reps a set is prescribed for: "8–12", "10", or null when the plan gives none
+ */
+export function formatRepsTarget(
+  repsMin: number | null | undefined,
+  repsMax: number | null | undefined,
+): string | null {
+  if (repsMin != null && repsMax != null) {
+    return repsMin === repsMax ? `${repsMin}` : `${repsMin}–${repsMax}`;
+  }
+  const single = repsMin ?? repsMax;
+  return single != null ? `${single}` : null;
+}
+
+const EXERCISE_PHASE_LABELS: Record<ExercisePhase, string> = {
+  warmup: 'Calentamiento',
+  main: 'Entrenamiento',
+  cooldown: 'Enfriamiento',
+};
+
+export function getExercisePhaseLabel(phase: ExercisePhase): string {
+  return EXERCISE_PHASE_LABELS[phase];
+}
+
+const EXERCISE_CLASS_LABELS: Record<ExerciseClass, string> = {
+  strength: 'Fuerza',
+  cardio: 'Cardio',
+  plyometric: 'Pliometría',
+  flexibility: 'Flexibilidad',
+  mobility: 'Movilidad',
+  warmup: 'Calentamiento',
+  conditioning: 'Acondicionamiento',
+  balance: 'Equilibrio',
+};
+
+/**
+ * What kind of work an exercise is, in words: "Movilidad", "Cardio"
+ */
+export function getExerciseClassLabel(exerciseClass: ExerciseClass | null | undefined): string | null {
+  return exerciseClass ? EXERCISE_CLASS_LABELS[exerciseClass] : null;
+}
+
 export function isEditableEffortType(effortType: EffortType): boolean {
   return effortType === 'RIR' || effortType === 'RPE';
 }
@@ -139,13 +200,50 @@ export function formatEffortValue(
   effortValue: number | null | undefined,
 ): string {
   if (effortValue == null || Number.isNaN(effortValue)) {
-    return effortType === 'percentage' ? '--%' : `${effortType} --`;
+    return effortType === 'percentage' ? '—' : `${effortType} —`;
   }
 
   const formattedValue = formatCompactNumber(effortValue);
   return effortType === 'percentage'
     ? `${formattedValue}%`
     : `${effortType} ${formattedValue}`;
+}
+
+/** Ends of the prescribed effort; a day exercise from before ranges reads as its fixed value. */
+export function getPrescribedEffortBounds(
+  dayExercise: Partial<DayExercise> | null | undefined,
+): { min: number | null; max: number | null } {
+  const value = dayExercise?.effort_value ?? null;
+  return {
+    min: dayExercise?.effort_value_min ?? value,
+    max: dayExercise?.effort_value_max ?? value,
+  };
+}
+
+/** The target, never a logged value: "RIR 1–2", "RIR 2" or "75%". */
+export function formatPrescribedEffort(dayExercise: Partial<DayExercise> | null | undefined): string {
+  const effortType = dayExercise?.effort_type ?? 'RIR';
+  const { min, max } = getPrescribedEffortBounds(dayExercise);
+  if (min == null || max == null) {
+    return formatEffortValue(effortType, null);
+  }
+  const amount = min === max
+    ? formatCompactNumber(min)
+    : `${formatCompactNumber(min)}–${formatCompactNumber(max)}`;
+  return effortType === 'percentage' ? `${amount}%` : `${effortType} ${amount}`;
+}
+
+/**
+ * First value of an empty effort stepper. The client says how hard the set felt, so nothing is
+ * prefilled; the first tap lands on the edge of the target the client is moving toward.
+ */
+export function getEffortSeed(
+  dayExercise: Partial<DayExercise> | null | undefined,
+  delta: number,
+): number | null {
+  const { min, max } = getPrescribedEffortBounds(dayExercise);
+  const seed = delta >= 0 ? (max ?? min) : (min ?? max);
+  return seed == null ? null : clampEffortValue(seed);
 }
 
 export function formatZoneLabel(zone: number | null | undefined): string | null {

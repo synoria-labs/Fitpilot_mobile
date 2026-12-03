@@ -10,15 +10,12 @@ import type {
   WorkoutSetSegmentInput,
 } from '../types';
 import {
-  clampEffortValue,
   getCardioEffectiveSets,
   isCardioExercise,
   isMovementExercise,
   isPlyometricExercise,
-  isEditableEffortType,
   isMobilityOrWarmupExercise,
   isTimedStrengthExercise,
-  shouldShowStrengthEffort,
 } from './formatters';
 
 export type WorkoutSetSegmentDraft = {
@@ -106,6 +103,8 @@ type MovementDraftValues = {
 
 export type WorkoutExecutionDraftOptions = {
   strengthPrefillStrategy?: 'none' | 'previousCompletedSet';
+  /** Without an explicit set, open the exercise on its first set still to log instead of the first. */
+  resumePendingSet?: boolean;
 };
 
 export type WorkoutCardioBlockInput = {
@@ -174,17 +173,16 @@ export const isMovementExecutionDraft = (
 
 export const getExecutionKeyString = (key: WorkoutExecutionKey) => `${key.dayExerciseId}:${key.setNumber}`;
 
-export const getExerciseEffortDefault = (dayExercise?: DayExercise): number | null => {
-  if (!shouldShowStrengthEffort(dayExercise) || dayExercise?.effort_value == null) {
-    return null;
-  }
+/** How an exercise is executed and logged: as mobility or plyometric blocks, cardio blocks or sets. */
+export const getExecutionKind = (dayExercise: DayExercise | undefined): WorkoutExecutionDraft['kind'] =>
+  isMovementExercise(dayExercise) ? 'movement' : isCardioExercise(dayExercise) ? 'cardio' : 'strength';
 
-  if (isEditableEffortType(dayExercise.effort_type)) {
-    return clampEffortValue(dayExercise.effort_value);
-  }
-
-  return dayExercise.effort_value;
-};
+/**
+ * The effort a client logs is the one they perceived, so a new set starts without it. Prefilling
+ * the prescription (as before) recorded the plan as if it were what happened whenever the client
+ * did not touch the field, and a range has no single value to prefill anyway.
+ */
+const withoutLoggedEffort = <T extends SourceSegment>(segment: T): T => ({ ...segment, effort_value: null });
 
 export const getDayExerciseByProgress = (
   trainingDay: TrainingDay | null | undefined,
@@ -212,6 +210,33 @@ export const getExerciseTargetSetNumber = (
   return 1;
 };
 
+/** Whether a set or block of the exercise already has a record. */
+export const isExecutionLogged = (
+  dayExercise: DayExercise | undefined,
+  progress: ExerciseProgress | undefined,
+  setNumber: number,
+): boolean => {
+  const kind = getExecutionKind(dayExercise);
+  if (kind === 'movement') {
+    return hasCompletedMovementExecution(progress, setNumber);
+  }
+  if (kind === 'cardio') {
+    return hasCompletedCardioExecution(progress, setNumber);
+  }
+  return (progress?.sets_data ?? []).some((setGroup) => setGroup.set_number === setNumber);
+};
+
+/** Where work on an exercise resumes: its first set without a record, or the last once all have one. */
+export const getResumeSetNumber = (dayExercise?: DayExercise, progress?: ExerciseProgress): number => {
+  const lastSetNumber = getExerciseTargetSetNumber(dayExercise, progress, Number.MAX_SAFE_INTEGER);
+  for (let setNumber = 1; setNumber <= lastSetNumber; setNumber += 1) {
+    if (!isExecutionLogged(dayExercise, progress, setNumber)) {
+      return setNumber;
+    }
+  }
+  return lastSetNumber;
+};
+
 const cloneSegmentDraft = (segment: WorkoutSetSegmentDraft, segmentIndex: number): WorkoutSetSegmentDraft => ({
   segment_index: segmentIndex,
   reps_completed: segment.reps_completed,
@@ -229,7 +254,7 @@ const buildBaseSegmentDraft = (
   reps_completed: sourceSegment?.reps_completed ?? (dayExercise?.reps_min ?? 12),
   duration_seconds: getHoldSecondsDefault(dayExercise, sourceSegment),
   weight_kg: sourceSegment?.weight_kg ?? suggestedWeightKg ?? 0,
-  effort_value: sourceSegment?.effort_value ?? getExerciseEffortDefault(dayExercise),
+  effort_value: sourceSegment?.effort_value ?? null,
 });
 
 const getAdaptiveSuggestedWeight = (
@@ -257,7 +282,7 @@ const normalizeSegmentDrafts = (
       reps_completed: segment.reps_completed ?? (dayExercise?.reps_min ?? 12),
       duration_seconds: getHoldSecondsDefault(dayExercise, segment),
       weight_kg: segment.weight_kg ?? 0,
-      effort_value: segment.effort_value ?? getExerciseEffortDefault(dayExercise),
+      effort_value: segment.effort_value ?? null,
     }));
 
   if (!normalizedSegments.length) {
@@ -269,10 +294,13 @@ const normalizeSegmentDrafts = (
   }
 
   while (normalizedSegments.length < minimumSegments) {
+    // A new segment copies the load to save taps, never how hard the previous one felt.
     normalizedSegments.push(
-      cloneSegmentDraft(
-        normalizedSegments[normalizedSegments.length - 1] ?? buildBaseSegmentDraft(dayExercise),
-        normalizedSegments.length + 1,
+      withoutLoggedEffort(
+        cloneSegmentDraft(
+          normalizedSegments[normalizedSegments.length - 1] ?? buildBaseSegmentDraft(dayExercise),
+          normalizedSegments.length + 1,
+        ),
       ),
     );
   }
@@ -318,8 +346,9 @@ export const getStrengthDraftValues = (
   const adaptiveSuggestedWeight = !preferredSet && !previousCompletedSet
     ? getAdaptiveSuggestedWeight(dayExercise, targetSetNumber ?? 1)
     : null;
+  // Re-editing a logged set keeps its effort; a set prefilled from the previous one does not.
   const templateSegments = preferredSet?.segments
-    ?? previousCompletedSet?.segments
+    ?? previousCompletedSet?.segments.map(withoutLoggedEffort)
     ?? (adaptiveSuggestedWeight != null ? [{ weight_kg: adaptiveSuggestedWeight }] : null);
   const currentSegments = normalizeSegmentDrafts(dayExercise, templateSegments);
 
@@ -405,13 +434,17 @@ export const createWorkoutExecutionDraft = (
     return null;
   }
 
-  const currentSetNumber = getExerciseTargetSetNumber(dayExercise, currentProgress, target?.setNumber);
+  const currentSetNumber =
+    target?.setNumber == null && options?.resumePendingSet
+      ? getResumeSetNumber(dayExercise, currentProgress)
+      : getExerciseTargetSetNumber(dayExercise, currentProgress, target?.setNumber);
   const key = {
     dayExerciseId: currentProgress.day_exercise_id,
     setNumber: currentSetNumber,
   };
+  const kind = getExecutionKind(dayExercise);
 
-  if (isMovementExercise(dayExercise)) {
+  if (kind === 'movement') {
     const movementDefaults = getMovementDraftValues(dayExercise, currentProgress, currentSetNumber);
     return {
       kind: 'movement',
@@ -427,7 +460,7 @@ export const createWorkoutExecutionDraft = (
     };
   }
 
-  if (isCardioExercise(dayExercise)) {
+  if (kind === 'cardio') {
     const cardioDefaults = getCardioDraftValues(dayExercise, currentProgress, currentSetNumber);
     return {
       kind: 'cardio',
@@ -515,7 +548,7 @@ export const createNextSegmentDraft = (
   currentSegments: WorkoutSetSegmentDraft[],
 ): WorkoutSetSegmentDraft => {
   const lastSegment = currentSegments[currentSegments.length - 1] ?? buildBaseSegmentDraft(dayExercise);
-  return cloneSegmentDraft(lastSegment, currentSegments.length + 1);
+  return withoutLoggedEffort(cloneSegmentDraft(lastSegment, currentSegments.length + 1));
 };
 
 export const normalizeWorkoutSetDraft = (

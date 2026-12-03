@@ -23,15 +23,19 @@ import Animated, { FadeInDown, useAnimatedStyle, useSharedValue, withTiming } fr
 import { ProfileShortcutButton, Skeleton, TabScreenWrapper } from '../../src/components/common';
 import {
   AuroraBackdrop,
+  AuroraButton,
   AuroraCard,
+  AuroraNotice,
   AuroraSegmented,
   AuroraTopScrim,
   IconBadge,
   type AuroraIconName,
+  type AuroraNoticeConfig,
   type AuroraSegmentOption,
 } from '../../src/components/aurora';
 import { ActivityChart } from '../../src/components/dashboard/ActivityChart';
 import { RepRangeEditorModal } from '../../src/components/workout-analytics/RepRangeEditorModal';
+import { RepRangeFilterNotice } from '../../src/components/workout-analytics/RepRangeFilterNotice';
 import { RepRangeVolumeChart } from '../../src/components/workout-analytics/RepRangeVolumeChart';
 import { WorkoutAnalyticsComparisonGroup } from '../../src/components/workout-analytics/WorkoutAnalyticsComparisonGroup';
 import { WorkoutAnalyticsContextNavigator } from '../../src/components/workout-analytics/WorkoutAnalyticsContextNavigator';
@@ -71,7 +75,7 @@ import {
 import { useBottomTabBarContentInset, useBottomTabBarScroll } from '../../src/hooks/useBottomTabBarVisibility';
 import { useDailyActivity } from '../../src/hooks/useDailyActivity';
 import { useWeeklyMuscleVolume } from '../../src/hooks/useWeeklyMuscleVolume';
-import { auroraFont, auroraType, useAurora } from '../../src/theme/aurora';
+import { auroraFont, auroraType, getRepRangeColor, useAurora } from '../../src/theme/aurora';
 import type {
   ApiError,
   ExerciseTrendSummary,
@@ -91,8 +95,13 @@ import type {
   WorkoutAnalyticsSection,
   WorkoutAnalyticsTrendSeriesSection,
 } from '../../src/types';
-import { formatLocalDate } from '../../src/utils/date';
+import {
+  addDaysToDateKey,
+  formatLocalShortDateRange,
+  getStartOfLocalWeekDateKey,
+} from '../../src/utils/date';
 import { formatCount, normalizeText } from '../../src/utils/formatters';
+import { formatRepRangeLabel, formatTons } from '../../src/utils/workoutAnalytics';
 import {
   getDashboardContentWidth,
   getPrimaryScreenHorizontalPadding,
@@ -119,8 +128,12 @@ type ExerciseSortOption = 'recent' | 'progress' | 'frequency';
 
 type HistorySection = {
   title: string;
+  /** «5 sesiones · 43.5 t»; null while the week may continue on a page not loaded yet. */
+  summary: string | null;
   data: RecentWorkoutHistoryItem[];
 };
+
+type HistoryCounts = Partial<Record<WorkoutAnalyticsHistoryStatusFilter, number>>;
 
 type ModulesRequest = {
   scopeKind: WorkoutAnalyticsScopeKind;
@@ -154,6 +167,12 @@ const EXERCISE_SORT_OPTIONS: readonly AuroraSegmentOption<ExerciseSortOption>[] 
   { key: 'progress', label: 'Mayor progreso' },
   { key: 'frequency', label: 'Más frecuentes' },
 ];
+
+const RANGES_SAVED_NOTICE: AuroraNoticeConfig = {
+  message: 'Rangos guardados',
+  subtitle: 'Tus gráficas se recalculan.',
+  icon: 'checkmark',
+};
 
 const HISTORY_STATUS_OPTIONS: readonly { value: WorkoutAnalyticsHistoryStatusFilter; label: string }[] = [
   { value: 'all', label: 'Todas' },
@@ -222,25 +241,50 @@ const compareExercisesBySort = (
   return left.exercise_name.localeCompare(right.exercise_name, 'es-MX');
 };
 
-const buildHistorySections = (items: RecentWorkoutHistoryItem[]): HistorySection[] => {
-  const sections = new Map<string, HistorySection>();
+/**
+ * El historial por semanas, de la más reciente a la más antigua. Sin filtro de estado, el resumen
+ * de cada semana cuenta las sesiones que no se abandonaron y suma la carga de todas.
+ */
+const buildHistorySections = (
+  items: RecentWorkoutHistoryItem[],
+  status: WorkoutAnalyticsHistoryStatusFilter,
+  hasMore: boolean,
+): HistorySection[] => {
+  const currentWeek = getStartOfLocalWeekDateKey();
+  const currentYear = new Date().getFullYear();
+  const weeks = new Map<string, RecentWorkoutHistoryItem[]>();
 
   items.forEach((item) => {
-    const key = item.performed_on_date.slice(0, 7);
-    const currentSection = sections.get(key);
-
-    if (currentSection) {
-      currentSection.data.push(item);
-      return;
+    const weekStart = getStartOfLocalWeekDateKey(item.performed_on_date) ?? item.performed_on_date;
+    const week = weeks.get(weekStart);
+    if (week) {
+      week.push(item);
+    } else {
+      weeks.set(weekStart, [item]);
     }
-
-    sections.set(key, {
-      title: formatLocalDate(item.performed_on_date, { month: 'long', year: 'numeric' }, 'es-MX'),
-      data: [item],
-    });
   });
 
-  return Array.from(sections.values());
+  const entries = Array.from(weeks.entries());
+
+  return entries.map(([weekStart, data], index) => {
+    const weekEnd = addDaysToDateKey(weekStart, 6) ?? weekStart;
+    const endYear = Number(weekEnd.slice(0, 4));
+    const range = formatLocalShortDateRange(weekStart, weekEnd);
+    const counted = status === 'all' ? data.filter((item) => item.status !== 'abandoned') : data;
+    const volume = data.reduce((sum, item) => sum + Math.max(0, item.volume_kg), 0);
+    // La semana más antigua en pantalla puede seguir en la página siguiente: su total quedaría corto.
+    const mayContinue = hasMore && index === entries.length - 1;
+
+    return {
+      title: weekStart === currentWeek ? 'Esta semana' : endYear === currentYear ? range : `${range} ${endYear}`,
+      summary: mayContinue
+        ? null
+        : [formatCount(counted.length, 'sesión', 'sesiones'), volume > 0 ? formatTons(volume) : null]
+            .filter(Boolean)
+            .join(' · '),
+      data,
+    };
+  });
 };
 
 const mergeHistoryPages = (
@@ -308,18 +352,26 @@ const SearchField = ({
   onClear: () => void;
 }) => {
   const aurora = useAurora();
+  const [focused, setFocused] = useState(false);
+  const blue = aurora.tones.blue;
 
   return (
     <View
       style={[
         styles.searchField,
-        { backgroundColor: aurora.surface, borderColor: aurora.borderStrong, boxShadow: aurora.shadow },
+        {
+          backgroundColor: aurora.surface,
+          borderColor: focused ? blue.tone : aurora.borderStrong,
+          boxShadow: focused ? `0px 0px 0px 4px ${blue.soft}` : aurora.shadow,
+        },
       ]}
     >
-      <Ionicons name="search-outline" size={17} color={aurora.faint} />
+      <Ionicons name="search-outline" size={18} color={aurora.faint} />
       <TextInput
         value={value}
         onChangeText={onChangeText}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
         placeholder={placeholder}
         placeholderTextColor={aurora.faint}
         accessibilityLabel={placeholder}
@@ -330,11 +382,11 @@ const SearchField = ({
         <Pressable
           accessibilityRole="button"
           accessibilityLabel="Borrar búsqueda"
-          hitSlop={8}
+          hitSlop={4}
           onPress={onClear}
           style={[styles.clearButton, { backgroundColor: aurora.surface2 }]}
         >
-          <Ionicons name="close" size={15} color={aurora.muted} />
+          <Ionicons name="close" size={16} color={aurora.muted} />
         </Pressable>
       ) : null}
     </View>
@@ -476,6 +528,9 @@ export default function WorkoutsScreen() {
   const [exerciseSearchQuery, setExerciseSearchQuery] = useState('');
   const [historyStatus, setHistoryStatus] = useState<WorkoutAnalyticsHistoryStatusFilter>('all');
   const [historyPage, setHistoryPage] = useState<WorkoutAnalyticsHistoryPage | null>(null);
+  const [historyCounts, setHistoryCounts] = useState<HistoryCounts>({});
+  const historyCountsRequestId = useRef(0);
+  const [isRangesNoticeVisible, setIsRangesNoticeVisible] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isHistoryLoading, setIsHistoryLoading] = useState(false);
@@ -537,14 +592,17 @@ export default function WorkoutsScreen() {
     analyticsScopeKind === 'range'
       ? null
       : (analyticsScopeKind as HistoricalWorkoutAnalyticsScopeKind);
-  const selectedRepBucketLabel = useMemo(() => {
+  // El rango por el que se filtra, con el color que le toca por su posición en la lista.
+  const selectedRepBucket = useMemo(() => {
     if (!selectedRepBucketId) {
       return null;
     }
 
-    const matchingBucket = (modules?.preferences.rep_ranges ?? []).find((bucket) => bucket.id === selectedRepBucketId);
-    return matchingBucket?.label ?? null;
+    const repRanges = modules?.preferences.rep_ranges ?? [];
+    const index = repRanges.findIndex((bucket) => bucket.id === selectedRepBucketId);
+    return index < 0 ? null : { index, label: formatRepRangeLabel(repRanges[index].label) };
   }, [modules?.preferences.rep_ranges, selectedRepBucketId]);
+  const selectedRepBucketLabel = selectedRepBucket?.label ?? null;
 
   const handleScroll = useCallback(
     (event: NativeSyntheticEvent<NativeScrollEvent>) => {
@@ -733,6 +791,43 @@ export default function WorkoutsScreen() {
     ],
   );
 
+  // Cuántas sesiones hay en cada estado, para las píldoras del historial: una petición mínima por
+  // estado, que solo trae el total. Si alguna falla, esa píldora se queda sin número.
+  const loadHistoryCounts = useCallback(async () => {
+    const requestId = ++historyCountsRequestId.current;
+    const results = await Promise.allSettled(
+      HISTORY_STATUS_OPTIONS.map((option) =>
+        getWorkoutAnalyticsHistory({
+          scopeKind: analyticsScopeKind,
+          range,
+          repBucketId: analyticsScopeKind === 'range' ? selectedRepBucketId : null,
+          status: option.value,
+          skip: 0,
+          limit: 1,
+          macrocycleId: activeScopeRouteParams.macrocycleId,
+          mesocycleId: activeScopeRouteParams.mesocycleId,
+          microcycleId: activeScopeRouteParams.microcycleId,
+        }),
+      ),
+    );
+    if (requestId !== historyCountsRequestId.current) return;
+
+    const nextCounts: HistoryCounts = {};
+    results.forEach((result, index) => {
+      if (result.status === 'fulfilled') {
+        nextCounts[HISTORY_STATUS_OPTIONS[index].value] = result.value.total;
+      }
+    });
+    setHistoryCounts(nextCounts);
+  }, [
+    analyticsScopeKind,
+    activeScopeRouteParams.macrocycleId,
+    activeScopeRouteParams.mesocycleId,
+    activeScopeRouteParams.microcycleId,
+    range,
+    selectedRepBucketId,
+  ]);
+
   useEffect(() => {
     if (!isFocused) {
       return;
@@ -743,6 +838,17 @@ export default function WorkoutsScreen() {
       modulesRequestId.current += 1;
     };
   }, [isFocused, loadModules]);
+
+  useEffect(() => {
+    if (!isFocused || activeTab !== 'history') {
+      return;
+    }
+
+    void loadHistoryCounts();
+    return () => {
+      historyCountsRequestId.current += 1;
+    };
+  }, [activeTab, isFocused, loadHistoryCounts]);
 
   useEffect(() => {
     if (analyticsScopeKind === 'range' || !isFocused || isContextCatalogLoaded) {
@@ -853,6 +959,7 @@ export default function WorkoutsScreen() {
       await Promise.all([
         loadModules({ refresh: true }),
         loadHistoryPage({ reset: true, refresh: true }),
+        loadHistoryCounts(),
         refreshContextCatalog,
       ]);
       return;
@@ -862,7 +969,16 @@ export default function WorkoutsScreen() {
       loadModules({ refresh: true }),
       refreshContextCatalog,
     ]);
-  }, [activeTab, analyticsScopeKind, dailyActivity, loadHistoricalCatalog, loadHistoryPage, loadModules, weeklyMuscles]);
+  }, [
+    activeTab,
+    analyticsScopeKind,
+    dailyActivity,
+    loadHistoricalCatalog,
+    loadHistoryCounts,
+    loadHistoryPage,
+    loadModules,
+    weeklyMuscles,
+  ]);
 
   const handleSaveRepRanges = useCallback(
     async (nextRepRanges: RepRangeBucket[]) => {
@@ -874,12 +990,13 @@ export default function WorkoutsScreen() {
         clearWorkoutModulesMemory();
         const removedActiveBucket =
           selectedRepBucketId != null && !nextRepRanges.some((bucket) => bucket.id === selectedRepBucketId);
+        setIsRangeEditorVisible(false);
+        setIsRangesNoticeVisible(true);
         if (removedActiveBucket) {
+          // Quitar el filtro ya vuelve a pedir lo que se ve.
           setSelectedRepBucketId(null);
-          setIsRangeEditorVisible(false);
           return;
         }
-        setIsRangeEditorVisible(false);
         await Promise.all([
           loadModules(),
           activeTab === 'history' ? loadHistoryPage({ reset: true }) : Promise.resolve(),
@@ -933,6 +1050,18 @@ export default function WorkoutsScreen() {
         : [],
     [historicalPrograms, historicalScopeKind],
   );
+  // Lo que está en curso hoy, que en la lista lleva su etiqueta aunque se esté viendo otra cosa.
+  const currentContextId = useMemo(
+    () =>
+      historicalScopeKind
+        ? (getSelectedContextItemForScope(
+            historicalScopeKind,
+            getSelectionFromProgramScope(currentProgramScope),
+            historicalPrograms,
+          )?.id ?? null)
+        : null,
+    [currentProgramScope, historicalPrograms, historicalScopeKind],
+  );
   const selectedContextIndex = useMemo(() => {
     if (!historicalScopeKind || !selectedContextItem) {
       return -1;
@@ -973,12 +1102,11 @@ export default function WorkoutsScreen() {
       .sort((left, right) => compareExercisesBySort(left, right, exerciseSort));
   }, [deferredExerciseSearch, exerciseItems, exerciseSort]);
 
-  const historySections = useMemo(
-    () => buildHistorySections(historyPage?.items ?? []),
-    [historyPage?.items],
-  );
-
   const hasMoreHistory = (historyPage?.items.length ?? 0) < (historyPage?.total ?? 0);
+  const historySections = useMemo(
+    () => buildHistorySections(historyPage?.items ?? [], historyStatus, hasMoreHistory),
+    [hasMoreHistory, historyPage?.items, historyStatus],
+  );
   const showHistorySkeleton = activeTab === 'history' && isHistoryLoading && !historyPage?.items.length;
 
   // Al cambiar un filtro sin nada guardado para él, lo anterior se atenúa (sin spinner) hasta que llega lo nuevo.
@@ -1192,13 +1320,12 @@ export default function WorkoutsScreen() {
             onScopeChange={handleScopeChange}
           />
           {historicalContextNavigator}
-          {analyticsScopeKind === 'range' && selectedRepBucketId && selectedRepBucketLabel ? (
-            <NoticeBanner
-              tone="blue"
-              icon="funnel-outline"
-              message={`Filtrando por ${selectedRepBucketLabel} reps`}
-              actionLabel="Quitar"
-              onActionPress={() => setSelectedRepBucketId(null)}
+          {analyticsScopeKind === 'range' && selectedRepBucket ? (
+            <RepRangeFilterNotice
+              color={getRepRangeColor(aurora, selectedRepBucket.index)}
+              before="Filtrando por series de "
+              emphasis={`${selectedRepBucket.label} reps`}
+              onClear={() => setSelectedRepBucketId(null)}
             />
           ) : null}
           {error && modules ? (
@@ -1257,8 +1384,10 @@ export default function WorkoutsScreen() {
               accessibilityLabel="Ordenar ejercicios"
             />
             <View style={styles.listMeta}>
-              <Text style={[auroraType.title, { color: aurora.text }]}>Lista completa</Text>
-              <Text style={[auroraType.caption, { color: aurora.faint }]}>
+              <Text accessibilityRole="header" style={[auroraType.title, { color: aurora.text }]}>
+                Lista completa
+              </Text>
+              <Text style={[styles.listCount, auroraFont('bold'), { color: aurora.faint }]}>
                 {selectedRepBucketLabel
                   ? `${filteredExercises.length} de ${exerciseItems.length} con series de ${selectedRepBucketLabel} reps`
                   : `${filteredExercises.length} de ${exerciseItems.length} ejercicios`}
@@ -1270,14 +1399,24 @@ export default function WorkoutsScreen() {
         {activeTab === 'history' ? (
           <View style={styles.tabTools}>
             <WorkoutAnalyticsPillSelector
-              items={HISTORY_STATUS_OPTIONS}
+              items={HISTORY_STATUS_OPTIONS.map((option) => ({
+                ...option,
+                // El total de la lista que se ve manda sobre el de la petición de conteos.
+                count:
+                  option.value === historyStatus && historyPage && !isHistoryLoading
+                    ? historyPage.total
+                    : historyCounts[option.value],
+              }))}
               value={historyStatus}
               onChange={(nextValue) => setHistoryStatus(nextValue as WorkoutAnalyticsHistoryStatusFilter)}
               accessibilityLabel="Estado de las sesiones"
+              bleed={horizontalPadding}
             />
             <View style={styles.listMeta}>
-              <Text style={[auroraType.title, { color: aurora.text }]}>Historial completo</Text>
-              <Text style={[auroraType.caption, { color: aurora.faint }]}>
+              <Text accessibilityRole="header" style={[auroraType.title, { color: aurora.text }]}>
+                Historial completo
+              </Text>
+              <Text style={[styles.listCount, auroraFont('bold'), { color: aurora.faint }]}>
                 {historyPage
                   ? `${formatCount(historyPage.total, 'sesión', 'sesiones')}${selectedRepBucketLabel ? ` con series de ${selectedRepBucketLabel} reps` : ''}`
                   : 'Cargando sesiones…'}
@@ -1513,7 +1652,11 @@ export default function WorkoutsScreen() {
             renderItem={({ item, index }) => (
               <Animated.View style={[shell, index === 0 ? styles.listStart : null, modulesDimStyle]}>
                 <ProgressGroupItem position={getGroupPosition(index, filteredExercises.length)}>
-                  <ProgressExerciseRow exercise={item} showDetails onPress={() => openExerciseDetail(item.exercise_id)} />
+                  <ProgressExerciseRow
+                    exercise={item}
+                    detail={exerciseSort === 'frequency' ? 'sessions' : 'last'}
+                    onPress={() => openExerciseDetail(item.exercise_id)}
+                  />
                 </ProgressGroupItem>
               </Animated.View>
             )}
@@ -1568,8 +1711,15 @@ export default function WorkoutsScreen() {
             onEndReached={handleHistoryLoadMore}
             onEndReachedThreshold={0.35}
             renderSectionHeader={({ section }) => (
-              <View style={[shell, styles.monthHeader]}>
-                <Text style={[auroraType.label, { color: aurora.faint }]}>{section.title}</Text>
+              <View style={[shell, styles.weekHeader]}>
+                <Text style={[styles.weekTitle, auroraFont('extrabold'), { color: aurora.faint }]}>
+                  {section.title}
+                </Text>
+                {section.summary ? (
+                  <Text style={[styles.weekSummary, auroraFont('bold'), { color: aurora.faint }]}>
+                    {section.summary}
+                  </Text>
+                ) : null}
               </View>
             )}
             renderItem={({ item, index, section }) => (
@@ -1577,7 +1727,7 @@ export default function WorkoutsScreen() {
                 <ProgressGroupItem position={getGroupPosition(index, section.data.length)}>
                   <ProgressSessionRow
                     workout={item}
-                    showDetails
+                    variant="history"
                     onPress={() => router.push(`/workout/${item.workout_log_id}`)}
                   />
                 </ProgressGroupItem>
@@ -1615,16 +1765,14 @@ export default function WorkoutsScreen() {
             ListFooterComponent={
               <View style={[shell, styles.historyFooter]}>
                 {isHistoryLoadingMore ? <ActivityIndicator size="small" color={aurora.tones.blue.tone} /> : null}
-                {historyError && (historyPage?.items.length ?? 0) > 0 ? (
-                  <Pressable
-                    accessibilityRole="button"
+                {/* El final de la lista ya pide la página siguiente; el botón queda a la vista por si no. */}
+                {hasMoreHistory && !isHistoryLoadingMore && !isHistoryLoading ? (
+                  <AuroraButton
+                    label={historyError ? 'Reintentar carga' : 'Cargar más sesiones'}
+                    variant="outline"
+                    height={48}
                     onPress={() => void loadHistoryPage({ skip: historyPage?.items.length ?? 0 })}
-                    style={[styles.retryFooterButton, { backgroundColor: aurora.surface, borderColor: aurora.border }]}
-                  >
-                    <Text style={[styles.retryFooterText, auroraFont('bold'), { color: aurora.tones.blue.ink }]}>
-                      Reintentar carga
-                    </Text>
-                  </Pressable>
+                  />
                 ) : null}
               </View>
             }
@@ -1632,6 +1780,14 @@ export default function WorkoutsScreen() {
         ) : null}
 
         <AuroraTopScrim height={insets.top} visible={isScrolled} />
+        <AuroraNotice
+          visible={isRangesNoticeVisible}
+          config={RANGES_SAVED_NOTICE}
+          onHide={() => setIsRangesNoticeVisible(false)}
+          duration={3200}
+          placement="bottom"
+          offset={contentInsetBottom - insets.bottom + 12}
+        />
 
         {modules ? (
           <RepRangeEditorModal
@@ -1648,6 +1804,7 @@ export default function WorkoutsScreen() {
             scopeKind={historicalScopeKind}
             sections={contextPickerSections}
             selectedId={selectedContextItem?.id ?? null}
+            currentId={currentContextId}
             isLoading={isContextCatalogLoading}
             errorMessage={contextCatalogError}
             onClose={() => setIsContextPickerVisible(false)}
@@ -1720,9 +1877,21 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   listMeta: {
-    marginTop: 12,
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    flexWrap: 'wrap',
+    columnGap: 12,
+    rowGap: 2,
+    marginTop: 6,
     paddingHorizontal: 4,
-    gap: 2,
+  },
+  listCount: {
+    flexShrink: 1,
+    fontSize: 12.5,
+    lineHeight: 17,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
   },
   listStart: {
     marginTop: 8,
@@ -1750,21 +1919,22 @@ const styles = StyleSheet.create({
   searchField: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    height: 46,
-    paddingHorizontal: 14,
-    borderRadius: 14,
+    gap: 10,
+    height: 50,
+    paddingLeft: 14,
+    paddingRight: 8,
+    borderRadius: 16,
     borderWidth: 1,
   },
   searchInput: {
     flex: 1,
     paddingVertical: 0,
-    fontSize: 14.5,
+    fontSize: 15,
   },
   clearButton: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+    width: 36,
+    height: 36,
+    borderRadius: 11,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1821,25 +1991,30 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 8,
   },
-  monthHeader: {
-    paddingTop: 18,
+  weekHeader: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingTop: 14,
     paddingBottom: 8,
-    paddingHorizontal: 4,
+  },
+  weekTitle: {
+    paddingLeft: 6,
+    fontSize: 11,
+    lineHeight: 15,
+    letterSpacing: 1.5,
+    textTransform: 'uppercase',
+  },
+  weekSummary: {
+    paddingRight: 6,
+    fontSize: 11.5,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
   },
   historyFooter: {
-    alignItems: 'center',
     justifyContent: 'center',
     paddingVertical: spacing.md,
     gap: spacing.sm,
-  },
-  retryFooterButton: {
-    height: 40,
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  retryFooterText: {
-    fontSize: 13,
   },
 });

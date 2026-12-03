@@ -1,407 +1,396 @@
-import React from 'react';
+import React, { useEffect, useId, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import Svg, { Circle, Polyline, Rect } from 'react-native-svg';
-import { borderRadius, fontSize, spacing } from '../../constants/colors';
-import { useAppTheme, useThemedStyles, type AppTheme } from '../../theme';
-import { getAuroraTokens, getRepRangeColor } from '../../theme/aurora';
-import type { ExerciseDetailMetric, ExerciseTrendPoint, DisplayHints, RepRangeBucket } from '../../types';
-import { formatLocalDate } from '../../utils/date';
-import { formatDurationSeconds } from '../../utils/formatters';
-import { formatMetricContext, getPointMetricContext } from '../../utils/analyticsProfiles';
-import {
-  buildLineCoordinates,
-  formatCalories,
-  formatDistance,
-  buildPolylinePoints,
-  formatVolumeKg,
-  formatWeightKg,
-} from '../../utils/workoutAnalytics';
+import Svg, { Circle, Defs, Line, LinearGradient, Path, Stop } from 'react-native-svg';
+import Animated, {
+  Easing,
+  useAnimatedStyle,
+  useReducedMotion,
+  useSharedValue,
+  withTiming,
+} from 'react-native-reanimated';
+import { auroraFont, getRepRangeColor, useAurora } from '../../theme/aurora';
+import type { DisplayHints, ExerciseDetailMetric, ExerciseTrendPoint, RepRangeBucket } from '../../types';
+import { formatMetric, getMetricLabel, getMetricValue } from '../../utils/analyticsProfiles';
+import { buildMonotonePath, getLineChartDomain } from '../../utils/chartScale';
+import { formatLocalShortDate } from '../../utils/date';
+import { clamp } from '../../utils/math';
+import { formatRepRangeLabel } from '../../utils/workoutAnalytics';
+import { toSvgId } from '../aurora/AuroraBackdrop';
+import { GrowingStack } from './GrowingStack';
 
 interface ExerciseTrendChartProps {
   series: ExerciseTrendPoint[];
   repRanges: RepRangeBucket[];
-  contentWidth?: number;
+  /** Width the chart may take, axis values included. */
+  width: number;
   metric?: ExerciseDetailMetric;
   displayHints?: DisplayHints | null;
 }
 
-const CHART_HEIGHT = 220;
-const CHART_PADDING = { top: 20, right: 16, bottom: 32, left: 16 };
+// Room above the plot for the label of the latest record.
+const TIP_ROOM = 34;
+const PLOT_HEIGHT = 120;
+const PLOT_TOP = TIP_ROOM + 12;
+const PLOT_BOTTOM = PLOT_TOP + PLOT_HEIGHT;
+const BAR_ROOM = 58;
+const BAR_MAX = 44;
+const SIDE = 12;
+// Past this many sessions only the latest and the best keep their dot.
+const DOT_LIMIT = 16;
 
-const METRIC_CONFIG: Record<ExerciseDetailMetric, {
-  lineLabel: string;
-  barLabel: string;
-  showBars: boolean;
-  emptyText: string;
-  formatValue: (v: number | null | undefined) => string;
-}> = {
-  best_weight: {
-    lineLabel: 'Mejor carga',
-    barLabel: 'Volumen',
-    showBars: true,
-    emptyText: 'No hay registros de carga en este rango.',
-    formatValue: (v) => formatWeightKg(v),
-  },
-  volume: {
-    lineLabel: 'Volumen total',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay volumen registrado en este rango.',
-    formatValue: (v) => formatVolumeKg(v ?? 0),
-  },
-  best_reps: {
-    lineLabel: 'Mejor reps',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay repeticiones registradas en este rango.',
-    formatValue: (v) => (v != null ? `${Math.round(v)} reps` : '-- reps'),
-  },
-  effort: {
-    lineLabel: 'Esfuerzo prom.',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay datos de esfuerzo registrados en este rango.',
-    formatValue: (v) => (v != null ? `${v.toFixed(1)}` : '--'),
-  },
-  e1rm: {
-    lineLabel: '1RM estimado',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay datos suficientes para estimar 1RM.',
-    formatValue: (v) => formatWeightKg(v),
-  },
-  top_set_weight: {
-    lineLabel: 'Top set',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay top sets registrados.',
-    formatValue: (v) => formatWeightKg(v),
-  },
-  total_reps: {
-    lineLabel: 'Total reps',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay repeticiones registradas.',
-    formatValue: (v) => (v != null ? `${Math.round(v)} reps` : '-- reps'),
-  },
-  duration: {
-    lineLabel: 'Duración',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay sesiones de cardio registradas en este rango.',
-    formatValue: (v) => (v != null ? `${new Intl.NumberFormat('es-MX', { maximumFractionDigits: 1 }).format(v)} min` : '-- min'),
-  },
-  calories: {
-    lineLabel: 'Calorías',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay calorías registradas en este rango.',
-    formatValue: (v) => formatCalories(v),
-  },
-  distance: {
-    lineLabel: 'Distancia',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay distancia registrada en este rango.',
-    formatValue: (v) => formatDistance(v),
-  },
-  best_hold_seconds: {
-    lineLabel: 'Mejor tiempo',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay series sostenidas registradas en este rango.',
-    formatValue: (v) => (v != null ? formatDurationSeconds(Math.round(v)) : '-- s'),
-  },
-  total_hold_seconds: {
-    lineLabel: 'Tiempo total',
-    barLabel: '',
-    showBars: false,
-    emptyText: 'No hay series sostenidas registradas en este rango.',
-    formatValue: (v) => (v != null ? formatDurationSeconds(Math.round(v)) : '-- s'),
-  },
+const EMPTY_TEXT: Partial<Record<ExerciseDetailMetric, string>> = {
+  best_weight: 'No hay registros de carga en este rango.',
+  volume: 'No hay volumen registrado en este rango.',
+  best_reps: 'No hay repeticiones registradas en este rango.',
+  effort: 'No hay datos de esfuerzo registrados en este rango.',
+  e1rm: 'No hay datos suficientes para estimar 1RM.',
+  top_set_weight: 'No hay top sets registrados.',
+  total_reps: 'No hay repeticiones registradas.',
+  duration: 'No hay sesiones de cardio registradas en este rango.',
+  calories: 'No hay calorías registradas en este rango.',
+  distance: 'No hay distancia registrada en este rango.',
+  best_hold_seconds: 'No hay series sostenidas registradas en este rango.',
+  total_hold_seconds: 'No hay series sostenidas registradas en este rango.',
 };
 
-const extractMetricValue = (point: ExerciseTrendPoint, metric: ExerciseDetailMetric): number | null => {
-  switch (metric) {
-    case 'best_weight':
-      return point.best_weight_kg ?? null;
-    case 'volume':
-      return point.volume_kg;
-    case 'best_reps':
-      return point.best_reps ?? null;
-    case 'effort':
-      return point.avg_effort ?? null;
-    case 'e1rm':
-      return point.e1rm_kg ?? null;
-    case 'top_set_weight':
-      return point.top_set_weight_kg ?? null;
-    case 'total_reps':
-      return point.total_reps ?? null;
-    case 'duration':
-      return point.duration_minutes ?? null;
-    case 'calories':
-      return point.calories_burned ?? null;
-    case 'distance':
-      return point.distance_meters ?? null;
-    case 'best_hold_seconds':
-      return point.best_hold_seconds ?? null;
-    case 'total_hold_seconds':
-      return point.total_hold_seconds ?? null;
-    default:
-      return point.best_weight_kg ?? null;
-  }
+/** The line draws itself from left to right the first time it shows these numbers. */
+const Reveal = ({ width, height, children }: { width: number; height: number; children: React.ReactNode }) => {
+  const reduceMotion = useReducedMotion();
+  const progress = useSharedValue(reduceMotion ? 1 : 0);
+
+  useEffect(() => {
+    progress.value = reduceMotion ? 1 : withTiming(1, { duration: 1100, easing: Easing.bezier(0.22, 1, 0.36, 1) });
+  }, [progress, reduceMotion]);
+
+  const style = useAnimatedStyle(() => ({ width: progress.value * width }));
+
+  return (
+    <Animated.View pointerEvents="none" style={[styles.reveal, { height }, style]}>
+      <View style={{ width, height }}>{children}</View>
+    </Animated.View>
+  );
 };
 
-const HOLD_METRICS = new Set<ExerciseDetailMetric>(['best_hold_seconds', 'total_hold_seconds']);
-
+/**
+ * Tendencia de una métrica del ejercicio: la línea sigue cada sesión, el último registro lleva su
+ * etiqueta y el mejor queda marcado. Con la mejor carga, debajo va el volumen de cada sesión
+ * repartido por rango de repeticiones.
+ */
 export const ExerciseTrendChart: React.FC<ExerciseTrendChartProps> = ({
-  series: allSeries,
+  series,
   repRanges,
-  contentWidth = 360,
+  width,
   metric = 'best_weight',
   displayHints,
 }) => {
-  const { theme } = useAppTheme();
-  const aurora = getAuroraTokens(theme.isDark);
-  const styles = useThemedStyles(createStyles);
-  const config = METRIC_CONFIG[metric] ?? METRIC_CONFIG.best_weight;
-  // Sessions of a plank logged in reps, before holds could be timed, have no seconds: leave them
-  // off the hold line instead of plotting them as 0 s.
-  const series = HOLD_METRICS.has(metric)
-    ? allSeries.filter((point) => extractMetricValue(point, metric) != null)
-    : allSeries;
+  const aurora = useAurora();
+  const gradientId = toSvgId(useId());
+  const [tipWidth, setTipWidth] = useState(0);
+  const blue = aurora.tones.blue;
+  // Sessions without a value for this metric (a plank logged in reps, before holds could be
+  // timed) stay off the line instead of being drawn as zero.
+  const points = series
+    .map((point) => ({ point, value: getMetricValue(point, metric) }))
+    .filter((entry): entry is { point: ExerciseTrendPoint; value: number } => entry.value != null);
 
-  // displayHints can override bar visibility
-  const shouldShowBars = displayHints
-    ? displayHints.show_volume_bars && config.showBars
-    : config.showBars;
-
-  const lineValues = series.map((point) => extractMetricValue(point, metric) ?? 0);
-  const hasData = lineValues.some((v) => v !== 0);
-
-  if (!series.length || !hasData) {
+  if (!points.length) {
     return (
-      <View style={styles.emptyState}>
-        <Text style={styles.emptyText}>{config.emptyText}</Text>
+      <View style={[styles.empty, { backgroundColor: aurora.surface2 }]}>
+        <Text style={[styles.emptyText, auroraFont('medium'), { color: aurora.faint }]}>
+          {EMPTY_TEXT[metric] ?? 'No hay registros en este rango.'}
+        </Text>
       </View>
     );
   }
 
-  const chartWidth = Math.max(contentWidth - spacing.lg * 2, 280);
-  const linePoints = buildLineCoordinates(lineValues, chartWidth, CHART_HEIGHT, CHART_PADDING);
-  const chartBottom = CHART_HEIGHT - CHART_PADDING.bottom;
-  const barAreaHeight = CHART_HEIGHT - CHART_PADDING.top - CHART_PADDING.bottom;
-  const slotWidth =
-    series.length === 1 ? 0 : (chartWidth - CHART_PADDING.left - CHART_PADDING.right) / (series.length - 1);
+  const values = points.map((entry) => entry.value);
+  const domain = getLineChartDomain(values);
+  const topLabel = formatMetric(metric, Math.round(domain.max * 10) / 10).replace(' reps', '');
+  const bottomLabel = formatMetric(metric, Math.round(domain.min * 10) / 10).replace(' reps', '');
+  const gutter = clamp(Math.max(topLabel.length, bottomLabel.length) * 6 + 8, 34, 72);
+  const plotWidth = Math.max(width - gutter, 120);
+  const count = points.length;
+  const coords = points.map((entry, index) => ({
+    x: count === 1 ? plotWidth / 2 : SIDE + (index / (count - 1)) * (plotWidth - SIDE * 2),
+    y: PLOT_BOTTOM - ((entry.value - domain.min) / (domain.max - domain.min || 1)) * PLOT_HEIGHT,
+  }));
+  const line = buildMonotonePath(coords);
+  const first = coords[0];
+  const last = coords[count - 1];
+  const lastPoint = points[count - 1];
+  // For effort a lower number is the harder session, so that is the one worth marking.
+  const bestIndex = values.indexOf(metric === 'effort' ? Math.min(...values) : Math.max(...values));
 
-  const volumeValues = series.map((point) => {
-    const bucketTotal = Object.values(point.rep_bucket_totals ?? {}).reduce((sum, value) => sum + value, 0);
-    return bucketTotal > 0 ? bucketTotal : point.volume_kg;
-  });
-  const maxVolume = Math.max(...volumeValues, 1);
-
-  const lastPoint = series[series.length - 1];
-  const lastValue = extractMetricValue(lastPoint, metric);
-  const lastMetricContext = formatMetricContext(metric, getPointMetricContext(lastPoint, metric), {
-    variant:
-      metric === 'best_weight'
-        ? 'chart_weight_meta'
-        : metric === 'best_reps'
-          ? 'chart_reps_meta'
-          : 'chart_default',
-  });
+  const showBars =
+    metric === 'best_weight' && (displayHints ? displayHints.show_volume_bars : true);
+  const stacks = showBars
+    ? points.map(({ point }) => {
+        const bucketed = repRanges
+          .map((bucket, index) => ({
+            id: bucket.id,
+            color: getRepRangeColor(aurora, index),
+            value: Math.max(0, point.rep_bucket_totals?.[bucket.id] ?? 0),
+          }))
+          .filter((segment) => segment.value > 0);
+        // Volume the backend did not split by range keeps a neutral bar.
+        const segments = bucketed.length
+          ? bucketed
+          : point.volume_kg > 0
+            ? [{ id: 'all', color: aurora.borderStrong, value: point.volume_kg }]
+            : [];
+        return { segments, total: segments.reduce((sum, segment) => sum + segment.value, 0) };
+      })
+    : [];
+  const maxVolume = Math.max(1, ...stacks.map((stack) => stack.total));
+  const barWidth = clamp(((plotWidth - SIDE * 2) / count) * 0.55, 3, 14);
+  const usedRanges = repRanges
+    .map((bucket, index) => ({ bucket, color: getRepRangeColor(aurora, index) }))
+    .filter(({ bucket }) => stacks.some((stack) => stack.segments.some((segment) => segment.id === bucket.id)));
+  const height = PLOT_BOTTOM + (showBars ? BAR_ROOM : 14);
+  const barBase = PLOT_BOTTOM + BAR_ROOM;
+  const tip = `${formatMetric(metric, lastPoint.value)} · ${formatLocalShortDate(lastPoint.point.performed_on_date)}`;
+  const tipLeft = clamp(last.x - tipWidth / 2, 0, Math.max(plotWidth - tipWidth, 0));
+  const metricLabel = getMetricLabel(metric);
 
   return (
     <View>
-      <View style={styles.legendRow}>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, styles.legendLineDot]} />
-          <Text style={styles.legendLabel}>{config.lineLabel}</Text>
+      <View
+        accessible
+        accessibilityRole="image"
+        accessibilityLabel={`${metricLabel}: de ${formatMetric(metric, values[0])} a ${formatMetric(metric, lastPoint.value)} entre el ${formatLocalShortDate(points[0].point.performed_on_date)} y el ${formatLocalShortDate(lastPoint.point.performed_on_date)}`}
+        style={{ width, height }}
+      >
+        <Svg width={plotWidth} height={height} style={StyleSheet.absoluteFill}>
+          <Line
+            x1={0}
+            x2={plotWidth}
+            y1={PLOT_TOP}
+            y2={PLOT_TOP}
+            stroke={aurora.borderStrong}
+            strokeWidth={1}
+            strokeDasharray="4 4"
+          />
+          <Line x1={0} x2={plotWidth} y1={PLOT_BOTTOM} y2={PLOT_BOTTOM} stroke={aurora.borderStrong} strokeWidth={1} />
+        </Svg>
+
+        <Text style={[styles.axisValue, auroraFont('bold'), { top: PLOT_TOP - 8, width: gutter - 6, color: aurora.faint }]}>
+          {topLabel}
+        </Text>
+        <Text
+          style={[styles.axisValue, auroraFont('bold'), { top: PLOT_BOTTOM - 8, width: gutter - 6, color: aurora.faint }]}
+        >
+          {bottomLabel}
+        </Text>
+
+        {/* The key restarts the drawing when the metric or the period changes. */}
+        <Reveal key={`${metric}-${count}-${values[0]}-${lastPoint.value}`} width={plotWidth} height={height}>
+          <Svg width={plotWidth} height={height}>
+            <Defs>
+              <LinearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+                <Stop offset="0" stopColor={blue.tone} stopOpacity={0.28} />
+                <Stop offset="1" stopColor={blue.tone} stopOpacity={0} />
+              </LinearGradient>
+            </Defs>
+            {count > 1 ? (
+              <Path
+                d={`${line} L ${last.x} ${PLOT_BOTTOM} L ${first.x} ${PLOT_BOTTOM} Z`}
+                fill={`url(#${gradientId})`}
+              />
+            ) : null}
+            <Path
+              d={line}
+              fill="none"
+              stroke={blue.tone}
+              strokeWidth={2.5}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </Svg>
+        </Reveal>
+
+        {stacks.map((stack, index) => {
+          const stackHeight = Math.round((stack.total / maxVolume) * BAR_MAX);
+          if (stackHeight <= 0) {
+            return null;
+          }
+          return (
+            <GrowingStack
+              key={`${points[index].point.performed_on_date}-${Math.round(stack.total)}`}
+              delay={120 + index * 30}
+              style={[
+                styles.stack,
+                { left: coords[index].x - barWidth / 2, top: barBase - stackHeight, width: barWidth, height: stackHeight },
+              ]}
+            >
+              {/* The first range sits on the baseline, so the stack is laid from the last one down. */}
+              {[...stack.segments].reverse().map((segment) => (
+                <View key={segment.id} style={{ flex: segment.value, minHeight: 2, backgroundColor: segment.color }} />
+              ))}
+            </GrowingStack>
+          );
+        })}
+
+        <Svg width={plotWidth} height={height} style={StyleSheet.absoluteFill} pointerEvents="none">
+          {coords.map((coord, index) => {
+            const isLast = index === count - 1;
+            const isBest = index === bestIndex && !isLast;
+            const key = points[index].point.performed_on_date;
+
+            if (isLast) {
+              return (
+                <React.Fragment key={key}>
+                  <Circle cx={coord.x} cy={coord.y} r={12} fill={blue.tone} fillOpacity={0.22} />
+                  <Circle cx={coord.x} cy={coord.y} r={9} fill={aurora.surface} />
+                  <Circle cx={coord.x} cy={coord.y} r={7} fill={blue.tone} />
+                </React.Fragment>
+              );
+            }
+            if (isBest) {
+              return (
+                <React.Fragment key={key}>
+                  <Circle cx={coord.x} cy={coord.y} r={8.5} fill={blue.tone} fillOpacity={0.12} />
+                  <Circle cx={coord.x} cy={coord.y} r={4} fill={aurora.surface} stroke={blue.tone2} strokeWidth={3} />
+                </React.Fragment>
+              );
+            }
+            if (count > DOT_LIMIT) {
+              return null;
+            }
+            return (
+              <Circle key={key} cx={coord.x} cy={coord.y} r={2.5} fill={aurora.surface} stroke={blue.tone} strokeWidth={2} />
+            );
+          })}
+        </Svg>
+
+        <View
+          onLayout={(event) => setTipWidth(event.nativeEvent.layout.width)}
+          style={[
+            styles.tip,
+            {
+              left: tipLeft,
+              top: Math.max(last.y - 44, 0),
+              backgroundColor: aurora.text,
+              opacity: tipWidth > 0 ? 1 : 0,
+            },
+          ]}
+        >
+          <Text style={[styles.tipText, auroraFont('extrabold'), { color: aurora.surface }]}>{tip}</Text>
         </View>
-        {shouldShowBars ? (
-          <View style={styles.legendItem}>
-            <View style={[styles.legendDot, styles.legendBarDot]} />
-            <Text style={styles.legendLabel}>{config.barLabel}</Text>
-          </View>
+      </View>
+
+      <View style={[styles.dates, { paddingRight: gutter }]}>
+        <Text style={[styles.date, auroraFont('bold'), { color: aurora.faint }]}>
+          {formatLocalShortDate(points[0].point.performed_on_date)}
+        </Text>
+        {count > 1 ? (
+          <Text style={[styles.date, auroraFont('bold'), { color: aurora.faint }]}>
+            {formatLocalShortDate(lastPoint.point.performed_on_date)}
+          </Text>
         ) : null}
       </View>
 
-      <Svg width={chartWidth} height={CHART_HEIGHT}>
-        {shouldShowBars
-          ? series.map((point, index) => {
-              const x =
-                series.length === 1 ? chartWidth / 2 : CHART_PADDING.left + slotWidth * index;
-              const bucketTotals = point.rep_bucket_totals ?? {};
-              const totalVolume = Object.values(bucketTotals).reduce((sum, value) => sum + value, 0) || point.volume_kg;
-              let stackedOffsetY = chartBottom;
-
-              if (totalVolume <= 0) {
-                return null;
-              }
-
-              return (
-                <React.Fragment key={`${point.performed_on_date}-volume`}>
-                  {repRanges.map((bucket, bucketIndex) => {
-                    const bucketValue =
-                      Object.keys(bucketTotals).length > 0
-                        ? bucketTotals[bucket.id] || 0
-                        : bucketIndex === 0
-                          ? totalVolume
-                          : 0;
-                    const segmentHeight = (bucketValue / maxVolume) * (barAreaHeight * 0.45);
-
-                    if (segmentHeight <= 0) {
-                      return null;
-                    }
-
-                    stackedOffsetY -= segmentHeight;
-                    return (
-                      <Rect
-                        key={`${point.performed_on_date}-${bucket.id}`}
-                        x={x - 10}
-                        y={stackedOffsetY}
-                        width={20}
-                        height={segmentHeight}
-                        rx={6}
-                        fill={getRepRangeColor(aurora, bucketIndex)}
-                        fillOpacity={theme.isDark ? 0.34 : 0.28}
-                      />
-                    );
-                  })}
-                </React.Fragment>
-              );
-            })
-          : null}
-
-        <Polyline
-          fill="none"
-          stroke={theme.colors.primary}
-          strokeWidth={3}
-          strokeLinejoin="round"
-          strokeLinecap="round"
-          points={buildPolylinePoints(linePoints)}
-        />
-
-        {linePoints.map((point, index) => (
-          <Circle
-            key={`${series[index].performed_on_date}-circle`}
-            cx={point.x}
-            cy={point.y}
-            r={4.5}
-            fill={theme.colors.surface}
-            stroke={theme.colors.primary}
-            strokeWidth={2}
-          />
-        ))}
-      </Svg>
-
-      <View style={styles.bottomMeta}>
-        <View style={styles.metaColumn}>
-          <Text style={styles.metaLabel}>Primera</Text>
-          <Text style={styles.metaValue}>
-            {formatLocalDate(series[0].performed_on_date, { day: 'numeric', month: 'short' })}
-          </Text>
+      {usedRanges.length ? (
+        <View style={styles.legend}>
+          <Text style={[styles.legendTitle, auroraFont('semibold'), { color: aurora.faint }]}>Volumen por rango:</Text>
+          {usedRanges.map(({ bucket, color }) => (
+            <View
+              key={bucket.id}
+              style={[styles.legendChip, { backgroundColor: aurora.surface2, borderColor: aurora.border }]}
+            >
+              <View style={[styles.legendDot, { backgroundColor: color }]} />
+              <Text style={[styles.legendLabel, auroraFont('bold'), { color: aurora.muted }]}>
+                {formatRepRangeLabel(bucket.label)}
+              </Text>
+            </View>
+          ))}
         </View>
-        <View style={styles.metaColumn}>
-          <Text style={styles.metaLabel}>Última</Text>
-          <Text style={styles.metaValue}>
-            {formatLocalDate(series[series.length - 1].performed_on_date, { day: 'numeric', month: 'short' })}
-          </Text>
-        </View>
-        <View style={styles.metaColumn}>
-          <Text style={styles.metaLabel}>{config.lineLabel} reciente</Text>
-          <Text style={styles.metaValue}>{config.formatValue(lastValue)}</Text>
-          {lastMetricContext ? <Text style={styles.metaContext}>{lastMetricContext}</Text> : null}
-        </View>
-      </View>
-
-      {shouldShowBars ? (
-        <Text style={styles.chartHint}>
-          Las barras apiladas muestran cómo se repartió el volumen de la sesión entre los rangos de reps que tocaste ese día.
-        </Text>
       ) : null}
     </View>
   );
 };
 
-const createStyles = (theme: AppTheme) =>
-  StyleSheet.create({
-    legendRow: {
-      flexDirection: 'row',
-      gap: spacing.md,
-      marginBottom: spacing.md,
-    },
-    legendItem: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    legendDot: {
-      width: 10,
-      height: 10,
-      borderRadius: 5,
-    },
-    legendLineDot: {
-      backgroundColor: theme.colors.primary,
-    },
-    legendBarDot: {
-      backgroundColor: theme.colors.borderStrong,
-    },
-    legendLabel: {
-      fontSize: fontSize.xs,
-      color: theme.colors.textMuted,
-      fontWeight: '600',
-    },
-    bottomMeta: {
-      flexDirection: 'row',
-      justifyContent: 'space-between',
-      gap: spacing.sm,
-      marginTop: spacing.sm,
-    },
-    metaColumn: {
-      flex: 1,
-      borderRadius: borderRadius.md,
-      backgroundColor: theme.colors.surfaceAlt,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      padding: spacing.sm,
-    },
-    metaLabel: {
-      fontSize: fontSize.xs,
-      color: theme.colors.textMuted,
-    },
-    metaValue: {
-      marginTop: 4,
-      fontSize: fontSize.sm,
-      fontWeight: '700',
-      color: theme.colors.textPrimary,
-    },
-    metaContext: {
-      marginTop: 4,
-      fontSize: fontSize.xs,
-      color: theme.colors.textMuted,
-      lineHeight: 16,
-    },
-    emptyState: {
-      borderRadius: borderRadius.lg,
-      backgroundColor: theme.colors.surfaceAlt,
-      borderWidth: 1,
-      borderColor: theme.colors.border,
-      paddingVertical: spacing.lg,
-      paddingHorizontal: spacing.md,
-      alignItems: 'center',
-    },
-    emptyText: {
-      fontSize: fontSize.sm,
-      color: theme.colors.textMuted,
-      textAlign: 'center',
-    },
-    chartHint: {
-      marginTop: spacing.sm,
-      fontSize: fontSize.xs,
-      color: theme.colors.textMuted,
-      lineHeight: 18,
-    },
-  });
+const styles = StyleSheet.create({
+  reveal: {
+    position: 'absolute',
+    left: 0,
+    top: 0,
+    overflow: 'hidden',
+  },
+  axisValue: {
+    position: 'absolute',
+    right: 0,
+    fontSize: 10.5,
+    lineHeight: 15,
+    textAlign: 'right',
+    fontVariant: ['tabular-nums'],
+  },
+  stack: {
+    position: 'absolute',
+    gap: 2,
+    borderRadius: 3,
+    overflow: 'hidden',
+  },
+  tip: {
+    position: 'absolute',
+    height: 28,
+    justifyContent: 'center',
+    paddingHorizontal: 10,
+    borderRadius: 10,
+    boxShadow: '0px 10px 20px -10px rgba(15, 23, 42, 0.6)',
+  },
+  tipText: {
+    fontSize: 12,
+    fontVariant: ['tabular-nums'],
+  },
+  dates: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 4,
+  },
+  date: {
+    fontSize: 11,
+    lineHeight: 15,
+    fontVariant: ['tabular-nums'],
+  },
+  legend: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 14,
+  },
+  legendTitle: {
+    fontSize: 11.5,
+  },
+  legendChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    height: 24,
+    paddingHorizontal: 8,
+    borderRadius: 999,
+    borderWidth: 1,
+  },
+  legendDot: {
+    width: 8,
+    height: 8,
+    borderRadius: 2,
+  },
+  legendLabel: {
+    fontSize: 11.5,
+    fontVariant: ['tabular-nums'],
+  },
+  empty: {
+    paddingVertical: 20,
+    paddingHorizontal: 14,
+    borderRadius: 14,
+    alignItems: 'center',
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 19,
+    textAlign: 'center',
+  },
+});
 
 export default ExerciseTrendChart;
