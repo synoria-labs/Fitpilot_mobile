@@ -4,6 +4,7 @@ import {
   formatDistanceMeters,
   formatDurationSeconds,
   formatEffortValue,
+  formatPrescribedEffort,
   formatRepsTarget,
   formatTime,
   getCardioIntensityLabel,
@@ -86,9 +87,8 @@ export const getAdaptiveGuidanceCopy = (dayExercise: DayExercise) => {
   };
 };
 
-/** The effort a strength exercise asks for, as the label of its tile: "RIR 2", "75%". */
-export const getEffortTargetLabel = (dayExercise: DayExercise): string =>
-  formatEffortValue(dayExercise.effort_type, dayExercise.effort_value);
+/** The effort a strength exercise asks for, as the label of its tile: "RIR 1–2", "RIR 2", "75%". */
+export const getEffortTargetLabel = (dayExercise: DayExercise): string => formatPrescribedEffort(dayExercise);
 
 export type SetChipContent = {
   done: boolean;

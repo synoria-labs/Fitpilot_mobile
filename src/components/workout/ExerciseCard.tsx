@@ -10,6 +10,7 @@ import {
   formatRepsTarget,
   formatTime,
   formatZoneLabel,
+  getEffortSeed,
   getExerciseClassLabel,
   getExerciseName,
   getMovementMetricLabel,
@@ -253,6 +254,8 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = (props) => {
           step={0.5}
           editable={editable}
           disabled={isSaving}
+          // Nothing is prefilled: the first tap lands on the end of the target range.
+          emptySeed={(delta) => getEffortSeed(dayExercise, delta)}
           onAdjust={(delta) => props.onStrengthMetricChange(segmentIndex, 'effort', delta)}
           onCommit={(value) => props.onStrengthMetricCommit(segmentIndex, 'effort', value)}
         />,

@@ -10,12 +10,13 @@ import type {
 import { getWorkoutSetTypeDefinition } from '../constants/workoutSetTypes';
 import {
   formatDurationSeconds,
-  formatEffortValue,
+  formatPrescribedEffort,
   formatRepsTarget,
   getCardioEffectiveSets,
   getCardioSummaryLabel,
   getExerciseName,
   getMovementSummaryLabel,
+  getPrescribedEffortBounds,
   isCardioExercise,
   isMovementExercise,
   isTimedStrengthExercise,
@@ -112,9 +113,11 @@ export const buildSessionStatusMap = (
 
 const formatSetsLabel = (sets: number): string => `${sets} ${sets === 1 ? 'serie' : 'series'}`;
 
-/** The effort a strength exercise is prescribed at, "RIR 2" or "75%"; null when it has none. */
-const formatPlannedEffort = (exercise: DayExercise): string | null =>
-  exercise.effort_value == null ? null : formatEffortValue(exercise.effort_type, exercise.effort_value);
+/** The effort a strength exercise is prescribed at, "RIR 1–2" or "75%"; null when it has none. */
+const formatPlannedEffort = (exercise: DayExercise): string | null => {
+  const { min, max } = getPrescribedEffortBounds(exercise);
+  return min == null && max == null ? null : formatPrescribedEffort(exercise);
+};
 
 /**
  * Human-readable prescription for one planned exercise. Strength shows

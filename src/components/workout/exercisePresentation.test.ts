@@ -65,6 +65,8 @@ describe('fichas de series', () => {
 
   it('una serie pendiente muestra su objetivo', () => {
     expect(describeSetChip(exercise(), progress([]), 3)).toEqual({ done: false, main: '8–12', sub: 'RIR 2' });
+    const range = exercise({ effort_value_min: 1, effort_value_max: 2 });
+    expect(describeSetChip(range, progress([]), 3)).toEqual({ done: false, main: '8–12', sub: 'RIR 1–2' });
   });
 
   it('un isométrico cuenta en tiempo', () => {
@@ -90,5 +92,8 @@ describe('nombres del ejercicio', () => {
 
   it('la prescripción lleva el esfuerzo pautado', () => {
     expect(formatExercisePrescription(exercise())).toBe('4 × 8–12 · RIR 2');
+    expect(formatExercisePrescription(exercise({ effort_value_min: 1, effort_value_max: 2 }))).toBe(
+      '4 × 8–12 · RIR 1–2',
+    );
   });
 });

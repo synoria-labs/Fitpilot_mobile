@@ -89,7 +89,10 @@ describe('borrador al abrir un ejercicio', () => {
       strengthPrefillStrategy: 'previousCompletedSet',
     });
     expect(draft?.currentSetNumber).toBe(3);
-    expect(draft?.kind === 'strength' ? draft.currentSegments[0].weight_kg : null).toBe(45);
+    const segment = draft?.kind === 'strength' ? draft.currentSegments[0] : null;
+    expect(segment?.weight_kg).toBe(45);
+    // La carga se copia; el RIR que se sintió en la serie anterior, no.
+    expect(segment?.effort_value).toBeNull();
   });
 
   it('sin esa opción sigue abriendo la primera serie, como antes', () => {
