@@ -39,7 +39,7 @@ import {
   WORKOUT_ANALYTICS_RANGE_OPTIONS,
 } from '../../../src/constants/workoutAnalytics';
 import { getWorkoutAnalyticsExerciseDetail } from '../../../src/services/workoutAnalytics';
-import { auroraFont, auroraType, getRepRangeColor, useAurora } from '../../../src/theme/aurora';
+import { AURORA_FITS_TEXT, auroraFont, auroraType, getRepRangeColor, useAurora } from '../../../src/theme/aurora';
 import type {
   ApiError,
   ExerciseDetailMetric,
@@ -272,7 +272,7 @@ const RecordCard = ({
             </Text>
             <Text
               numberOfLines={1}
-              adjustsFontSizeToFit
+              adjustsFontSizeToFit={AURORA_FITS_TEXT}
               minimumFontScale={0.8}
               style={[styles.recordStatValue, auroraFont('extrabold'), { color: aurora.text }]}
             >
@@ -627,7 +627,7 @@ export default function ExerciseTrendDetailScreen() {
                       </Text>
                       <Text
                         numberOfLines={1}
-                        adjustsFontSizeToFit
+                        adjustsFontSizeToFit={AURORA_FITS_TEXT}
                         minimumFontScale={0.8}
                         style={[styles.statValue, auroraFont('extrabold'), { color: aurora.text }]}
                       >

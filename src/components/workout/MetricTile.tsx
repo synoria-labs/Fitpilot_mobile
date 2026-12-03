@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { auroraFont, useAurora } from '../../theme/aurora';
+import { AURORA_FITS_TEXT, auroraFont, useAurora } from '../../theme/aurora';
 import {
   formatWorkoutMetricValue,
   normalizeWorkoutMetricValue,
@@ -120,7 +120,7 @@ export const MetricTile = (props: MetricTileProps) => {
   const label = (
     <Text
       numberOfLines={1}
-      adjustsFontSizeToFit
+      adjustsFontSizeToFit={AURORA_FITS_TEXT}
       minimumFontScale={0.85}
       style={[styles.label, auroraFont('bold'), { color: props.accent ? blue.ink : aurora.muted }]}
     >
@@ -139,7 +139,7 @@ export const MetricTile = (props: MetricTileProps) => {
         {label}
         <Text
           numberOfLines={1}
-          adjustsFontSizeToFit
+          adjustsFontSizeToFit={AURORA_FITS_TEXT}
           minimumFontScale={0.6}
           style={[styles.value, auroraFont('extrabold'), { color: aurora.text }]}
         >
@@ -161,7 +161,7 @@ export const MetricTile = (props: MetricTileProps) => {
         {label}
         <Text
           numberOfLines={1}
-          adjustsFontSizeToFit
+          adjustsFontSizeToFit={AURORA_FITS_TEXT}
           minimumFontScale={0.6}
           style={[styles.value, auroraFont('extrabold'), { color: isEmpty ? aurora.faint : aurora.text }]}
         >

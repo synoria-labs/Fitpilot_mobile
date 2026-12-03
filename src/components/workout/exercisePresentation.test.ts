@@ -69,6 +69,11 @@ describe('fichas de series', () => {
     expect(describeSetChip(range, progress([]), 3)).toEqual({ done: false, main: '8–12', sub: 'RIR 1–2' });
   });
 
+  it('un bloque de movilidad sin duración no promete una meta', () => {
+    const mobility = exercise({ exercise: { exercise_class: 'mobility' }, reps_min: null, reps_max: null, sets: 3 } as Partial<DayExercise>);
+    expect(describeSetChip(mobility, progress([]), 1)).toEqual({ done: false, main: 'Por hacer', sub: 'sin medidas' });
+  });
+
   it('un isométrico cuenta en tiempo', () => {
     const plank = exercise({ reps_min: null, reps_max: null, duration_seconds: 45 });
     expect(describeSetChip(plank, progress([]), 1)).toEqual({ done: false, main: '0:45', sub: 'meta' });
@@ -95,5 +100,12 @@ describe('nombres del ejercicio', () => {
     expect(formatExercisePrescription(exercise({ effort_value_min: 1, effort_value_max: 2 }))).toBe(
       '4 × 8–12 · RIR 1–2',
     );
+  });
+
+  it('un bloque de movilidad sin duración no repite su conteo', () => {
+    const mobility = (overrides: Partial<DayExercise>) =>
+      exercise({ exercise: { exercise_class: 'mobility' }, reps_min: null, reps_max: null, ...overrides } as Partial<DayExercise>);
+    expect(formatExercisePrescription(mobility({ sets: 3 }))).toBe('3 bloques');
+    expect(formatExercisePrescription(mobility({ sets: 3, duration_seconds: 300 }))).toMatch(/^3 × /);
   });
 });

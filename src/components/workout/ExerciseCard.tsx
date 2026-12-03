@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import Animated, { FadeInDown, useReducedMotion } from 'react-native-reanimated';
 import { getWorkoutSetTypeDefinition, usesSegmentedWorkoutCapture } from '../../constants/workoutSetTypes';
-import { auroraFont, useAurora } from '../../theme/aurora';
+import { AURORA_FITS_TEXT, auroraFont, useAurora } from '../../theme/aurora';
 import type { DayExercise, ExerciseProgress, WorkoutScreenMode } from '../../types';
 import {
   formatDurationSeconds,
@@ -541,7 +541,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = (props) => {
                     </View>
                     <Text
                       numberOfLines={1}
-                      adjustsFontSizeToFit
+                      adjustsFontSizeToFit={AURORA_FITS_TEXT}
                       minimumFontScale={0.8}
                       style={[styles.chipMain, auroraFont('extrabold'), { color: aurora.text }]}
                     >
@@ -549,7 +549,7 @@ export const ExerciseCard: React.FC<ExerciseCardProps> = (props) => {
                     </Text>
                     <Text
                       numberOfLines={1}
-                      adjustsFontSizeToFit
+                      adjustsFontSizeToFit={AURORA_FITS_TEXT}
                       minimumFontScale={0.8}
                       style={[styles.chipSub, auroraFont('bold'), { color: chip.done ? emerald.ink : aurora.faint }]}
                     >

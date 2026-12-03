@@ -11,7 +11,9 @@ import {
   getExerciseClassLabel,
   getMovementSummaryLabel,
   isEditableEffortType,
+  isMobilityOrWarmupExercise,
   isPlyometricExercise,
+  isTimedMovementExercise,
   isTimedStrengthExercise,
   shouldShowStrengthEffort,
 } from '../../utils/formatters';
@@ -124,6 +126,10 @@ export const describeSetChip = (
   if (kind === 'movement') {
     const block = (progress.movement_blocks_data ?? []).find((item) => item.set_number === setNumber);
     if (!done || !block) {
+      // A mobility block with no duration has no target of its own, only the count of the whole.
+      if (isMobilityOrWarmupExercise(dayExercise) && !isTimedMovementExercise(dayExercise)) {
+        return { done, main: done ? 'Hecho' : 'Por hacer', sub: done ? 'hecho' : 'sin medidas' };
+      }
       return { done, main: getMovementSummaryLabel(dayExercise), sub: done ? 'hecho' : 'meta' };
     }
     if (isPlyometricExercise(dayExercise)) {

@@ -1,6 +1,6 @@
 import React, { useRef } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
-import { auroraFont, useAurora } from '../../theme/aurora';
+import { AURORA_FITS_TEXT, auroraFont, useAurora } from '../../theme/aurora';
 import { AuroraButton, AuroraSheet } from '../aurora';
 
 export type SessionSheetKind = 'exit' | 'finish';
@@ -75,7 +75,7 @@ export const SessionSheet = ({
             >
               <Text
                 numberOfLines={1}
-                adjustsFontSizeToFit
+                adjustsFontSizeToFit={AURORA_FITS_TEXT}
                 minimumFontScale={0.7}
                 style={[styles.statValue, auroraFont('extrabold'), { color: aurora.text }]}
               >

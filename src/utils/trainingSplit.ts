@@ -18,7 +18,9 @@ import {
   getMovementSummaryLabel,
   getPrescribedEffortBounds,
   isCardioExercise,
+  isMobilityOrWarmupExercise,
   isMovementExercise,
+  isTimedMovementExercise,
   isTimedStrengthExercise,
 } from './formatters';
 
@@ -132,6 +134,10 @@ export const formatExercisePrescription = (exercise: DayExercise): string => {
 
   if (isMovementExercise(exercise)) {
     const summary = getMovementSummaryLabel(exercise);
+    // A mobility block with no duration is summed up by its count already («3 bloques»).
+    if (isMobilityOrWarmupExercise(exercise) && !isTimedMovementExercise(exercise)) {
+      return summary;
+    }
     const sets = exercise.sets ?? 0;
     return sets > 1 ? `${sets} × ${summary}` : summary;
   }

@@ -1,4 +1,4 @@
-import type { TextStyle } from 'react-native';
+import { Platform, type TextStyle } from 'react-native';
 import { useAppTheme } from './index';
 
 /**
@@ -29,6 +29,12 @@ const FONT_FAMILIES: Record<AuroraWeight, string> = {
 // Each weight is its own font file, so the family carries the weight; also setting
 // fontWeight would make Android synthesize a heavier face on top.
 export const auroraFont = (weight: AuroraWeight): TextStyle => ({ fontFamily: FONT_FAMILIES[weight] });
+
+/**
+ * Whether a one-line text may shrink to fit its box (`adjustsFontSizeToFit`). Android shrinks it far
+ * below what it needs and ignores `minimumFontScale`, so there the text keeps its size and ellipsizes.
+ */
+export const AURORA_FITS_TEXT = Platform.OS === 'ios';
 
 export const auroraType = {
   display: { ...auroraFont('extrabold'), fontSize: 31, lineHeight: 35, letterSpacing: -0.8 },
