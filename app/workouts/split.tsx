@@ -359,7 +359,12 @@ export default function WorkoutSplitScreen() {
               ))}
             </View>
             <View style={styles.strip}>
-              <SplitWeekStrip days={stripDays} selectedDateKey={selectedDateKey} onSelect={selectDate} />
+              <SplitWeekStrip
+                days={stripDays}
+                selectedDateKey={selectedDateKey}
+                onSelect={selectDate}
+                width={Math.min(width, contentWidth) - horizontalPadding * 2 - SUMMARY_PADDING_X * 2}
+              />
             </View>
           </AuroraGlass>
         </Animated.View>
@@ -430,6 +435,8 @@ export default function WorkoutSplitScreen() {
   );
 }
 
+const SUMMARY_PADDING_X = 14;
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
@@ -457,7 +464,7 @@ const styles = StyleSheet.create({
   },
   summary: {
     paddingTop: 16,
-    paddingHorizontal: 14,
+    paddingHorizontal: SUMMARY_PADDING_X,
     paddingBottom: 14,
   },
   summaryTiles: {

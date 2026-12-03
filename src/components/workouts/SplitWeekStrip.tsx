@@ -20,6 +20,8 @@ type SplitWeekStripProps = {
   days: SplitStripDay[];
   selectedDateKey: string | null;
   onSelect: (dateKey: string) => void;
+  /** Width of the row as the screen lays it out; the measured one replaces it when it arrives. */
+  width: number;
 };
 
 const STRIP_HEIGHT = 70;
@@ -34,10 +36,13 @@ const NUMBER_SHIFT = slantShift(2);
 const MARK_SHIFT = slantShift(19);
 
 /** The days of the microcycle in a row; the leaning capsule holds the chosen one. */
-export const SplitWeekStrip = ({ days, selectedDateKey, onSelect }: SplitWeekStripProps) => {
+export const SplitWeekStrip = ({ days, selectedDateKey, onSelect, width }: SplitWeekStripProps) => {
   const aurora = useAurora();
   const scrollRef = useRef<ScrollView>(null);
-  const [rowWidth, setRowWidth] = useState(0);
+  // A layout event can come late inside an entering animation (or not at all), so the row starts
+  // from the width the screen gives it instead of collapsing to nothing while it waits.
+  const [measuredWidth, setMeasuredWidth] = useState(0);
+  const rowWidth = measuredWidth > 0 ? measuredWidth : width;
   const blue = aurora.tones.blue;
   const column = rowWidth > 0 ? rowWidth / Math.min(Math.max(days.length, 1), VISIBLE_DAYS) : 0;
   const selectedIndex = days.findIndex((day) => day.dateKey === selectedDateKey);
@@ -57,7 +62,7 @@ export const SplitWeekStrip = ({ days, selectedDateKey, onSelect }: SplitWeekStr
     });
   }, [column, scrolls, selectedIndex]);
 
-  const handleLayout = (event: LayoutChangeEvent) => setRowWidth(event.nativeEvent.layout.width);
+  const handleLayout = (event: LayoutChangeEvent) => setMeasuredWidth(event.nativeEvent.layout.width);
 
   return (
     <View onLayout={handleLayout} style={styles.strip}>
