@@ -240,6 +240,38 @@ export type SourceListPropsV1 = {
   sources: AiAssistantSourceV1[];
 };
 
+export type HealthMetricV1 =
+  | 'steps'
+  | 'active_energy_kcal'
+  | 'exercise_minutes'
+  | 'total_energy_kcal'
+  | 'sleep_minutes'
+  | 'sleep_efficiency_pct'
+  | 'resting_hr_bpm'
+  | 'hrv_ms';
+export type HealthUnitV1 = 'pasos' | 'kcal' | 'min' | 'h' | '%' | 'lpm' | 'ms';
+export type HealthRangeV1 = '7d' | '14d' | '30d';
+
+/**
+ * health_trend@1: one metric synced from Apple Health or Health Connect, day
+ * by day. Only arrives when the client let the copilot read its category.
+ */
+export type HealthTrendPropsV1 = {
+  metric: HealthMetricV1;
+  /** Spanish label, e.g. "Pasos". */
+  label: string;
+  /** Sleep comes in hours. */
+  unit: HealthUnitV1;
+  range: HealthRangeV1;
+  /** Days with a value, oldest first. */
+  points: Array<{ date: string; value: number }>;
+  days: number;
+  days_with_data: number;
+  average: number;
+  min: number;
+  max: number;
+};
+
 export type AiAssistantUiPropsByComponent = {
   macro_rings: { 1: MacroRingsPropsV1 };
   meal_card: { 1: MealCardPropsV1 };
@@ -252,6 +284,7 @@ export type AiAssistantUiPropsByComponent = {
   muscle_volume: { 1: MuscleVolumePropsV1 };
   lift_progress: { 1: LiftProgressPropsV1 };
   source_list: { 1: SourceListPropsV1 };
+  health_trend: { 1: HealthTrendPropsV1 };
 };
 
 export type AiAssistantUiComponent = keyof AiAssistantUiPropsByComponent;
