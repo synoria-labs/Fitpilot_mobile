@@ -69,6 +69,7 @@
     "react": "19.1.0",
     "react-dom": "19.1.0",
     "react-native": "0.81.5",
+    "react-native-audio-api": "1.0.2",
     "react-native-country-codes-picker": "2.3.5",
     "react-native-reanimated": "4.1.7",
     "react-native-safe-area-context": "5.6.2",
@@ -90,5 +91,8 @@
     "typescript": "5.9.3",
     "vitest": "1.6.1"
   },
-  "private": true
+  "private": true,
+  "react-native-audio-api": {
+    "enableFFmpeg": false
+  }
 }

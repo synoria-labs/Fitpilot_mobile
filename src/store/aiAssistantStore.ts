@@ -108,6 +108,8 @@ type AiAssistantState = {
   /** Opens a conversation, or a new one with null. */
   openConversation: (conversationId: string | null) => Promise<void>;
   loadOlderMessages: () => Promise<void>;
+  /** Reads the open conversation's newest messages again, e.g. after a call. */
+  refreshActiveConversation: () => Promise<void>;
   /** Hides it now and deletes it once Deshacer runs out. */
   scheduleDelete: (conversationId: string, memories: 'keep' | 'delete') => void;
   undoDelete: () => void;
@@ -653,6 +655,21 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
         }
       } finally {
         if (epoch === openEpoch) set({ isLoadingMessages: false });
+      }
+    },
+
+    refreshActiveConversation: async () => {
+      const { userId, mode, activeConversationId } = get();
+      if (mode !== 'server' || !userId || !activeConversationId) return;
+      try {
+        const page = await listAiAssistantMessages(activeConversationId);
+        if (get().activeConversationId !== activeConversationId) return;
+        set((state) => ({
+          messages: mergeAiAssistantServerMessages(state.messages, page.messages),
+        }));
+        persist();
+      } catch {
+        // The chat shows what it had; the next open reads it again.
       }
     },
 
