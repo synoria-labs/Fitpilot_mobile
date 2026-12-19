@@ -31,6 +31,7 @@ import {
 } from './AiAssistantConversationMenu';
 import { AiAssistantAnswerActions } from './AiAssistantAnswerActions';
 import { AiAssistantComposer } from './AiAssistantComposer';
+import { useAiAssistantLiveStatus } from '../../hooks/useAiAssistantLiveStatus';
 import { useAuthStore } from '../../store/authStore';
 import { useAiAssistantStore } from '../../store/aiAssistantStore';
 import { useAppTheme, useThemedStyles } from '../../theme';
@@ -83,6 +84,15 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
   );
   const isServer = conversationId !== undefined;
   const composerBottomPadding = useChatComposerBottomPadding();
+  // Calls need a conversation kept on the server, for their transcript.
+  const liveStatus = useAiAssistantLiveStatus(isServer && mode === 'server');
+  const canCall = isServer && mode === 'server' && liveStatus.enabled;
+  const handleCall = useCallback(() => {
+    router.push({
+      pathname: '/ai-assistant/call',
+      params: { conversationId: activeConversationId ?? 'new' },
+    });
+  }, [activeConversationId]);
 
   const listRef = useRef<FlatList<AiAssistantMessage>>(null);
 
@@ -248,11 +258,21 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
         onAiBadgePress={showFullNotice}
         right={
           isServer ? (
-            <ChatHeaderButton
-              icon="ellipsis-horizontal"
-              label="Opciones de la conversación"
-              onPress={handleMenu}
-            />
+            <View style={styles.headerActions}>
+              {canCall ? (
+                <ChatHeaderButton
+                  icon="call-outline"
+                  label="Llamar al asistente"
+                  onPress={handleCall}
+                  disabled={isSending}
+                />
+              ) : null}
+              <ChatHeaderButton
+                icon="ellipsis-horizontal"
+                label="Opciones de la conversación"
+                onPress={handleMenu}
+              />
+            </View>
           ) : (
             <ChatHeaderButton
               icon="trash-outline"
@@ -383,6 +403,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
   const aurora = getAuroraTokens(theme.isDark);
   return StyleSheet.create({
     flex: { flex: 1 },
+    headerActions: { flexDirection: 'row', alignItems: 'center' },
     safeArea: { flex: 1, backgroundColor: aurora.ground },
     listContent: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 12, flexGrow: 1 },
     disclaimer: {

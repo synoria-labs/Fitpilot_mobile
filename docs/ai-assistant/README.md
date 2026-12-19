@@ -204,6 +204,98 @@ Salieron de la revisión de la fase 1 y siguen abiertos:
    «Asistente» completa de `app/(tabs)/chat.tsx` (título, `AiAssistantChatRow` y la nota). En
    Inicio ya no hay tarjeta.
 
+## Llamada en vivo con cámara (Gemini Live)
+
+Rama `feat/copilot-live-call` en `Fitpilot_mobile` y `fitpilot-nutrition-backend`.
+El cliente habla con el copiloto en voz y, si quiere, le muestra la cámara (técnica de un
+ejercicio, una etiqueta, un plato). Gemini escucha, ve y responde en voz, con interrupciones.
+
+### Cómo funciona
+
+1. La app pide `POST /v1/ai-assistant/live/session`. El backend carga el contexto del cliente
+   (perfil, dieta, entrenamiento, memoria y los últimos 6 mensajes de la conversación) y crea
+   un **token efímero de un solo uso** en `/{versión}/auth_tokens` de Gemini. El token fija en el
+   servidor el modelo, el prompt de voz con ese contexto, las herramientas, la transcripción,
+   la compresión de contexto y la resolución de video (`fieldMask` bloquea todo menos
+   `sessionResumption`). La clave de Gemini nunca sale del backend.
+2. La app abre el WebSocket `BidiGenerateContentConstrained` con `access_token`, manda el
+   `setup` (solo modelo y, al reconectar, el handle), audio del micrófono a 16 kHz en trozos
+   de ~100 ms y, con la cámara encendida, una foto JPEG por segundo de 768 px como máximo.
+3. Cuando Gemini llama una herramienta, la app la manda a `POST /v1/ai-assistant/live/tool` y
+   el backend corre las mismas herramientas de solo lectura del chat para el cliente del JWT
+   (macros, comidas, siguiente sesión, ejercicios, tendencia de medidas, volumen y cargas).
+   `remember` y las propuestas de cambio no están en la llamada. La tarjeta se muestra en la
+   pantalla de la llamada.
+4. Gemini cierra cada conexión a los ~10 min y avisa con `goAway`; la app reconecta con el
+   handle de reanudación y el mismo token.
+5. Al colgar, la app manda `POST /v1/ai-assistant/live/end` con la duración, el uso que reportó
+   Gemini y la transcripción. El backend la guarda como mensajes normales de la conversación
+   (o de una nueva, «Llamada con el asistente»). El audio y las imágenes no se guardan.
+
+### Límites y costo
+
+- **Duración:** `expireTime` del token = duración máxima + 30 s, así que Gemini rechaza la
+  llamada al vencer aunque la app no cuelgue. La app avisa en el último minuto y cuelga sola.
+- **Llamadas por día y cliente:** en memoria del proceso, como el límite del chat. Una llamada que
+  no llega a abrirse no cuenta.
+- **Herramientas:** 120 por hora y cliente.
+- **Sin compresión de contexto** una sesión con audio y video dura 2 minutos; por eso va
+  `contextWindowCompression.slidingWindow`.
+- **Costo:** la página de precios de Gemini (19-dic-2026) aún no lista `gemini-3.8-live`. Como
+  referencia, `gemini-3.1-flash-live-preview` cobraba ~$0.005/min de audio de entrada,
+  ~$0.002/min de video y ~$0.018/min de audio de salida, más el contexto que se vuelve a
+  procesar en cada turno. Revisar `ai_generation_attempts` (`operation` `live_session` y
+  `live_call`, proveedor `gemini-live`) tras las primeras llamadas.
+
+### Variables (backend de nutrición)
+
+| Variable | Obligatoria | Uso |
+| --- | --- | --- |
+| `AI_ASSISTANT_LIVE_ENABLED` | sí (`true`) | Interruptor. Sin él la app no muestra el botón de llamar |
+| `AI_ASSISTANT_LIVE_API_KEY` | no | Clave de Gemini propia de la llamada; si no, `AI_ASSISTANT_API_KEY` o `GEMINI_API_KEY`. Debe ser de un proyecto con facturación activa |
+| `AI_ASSISTANT_LIVE_MODEL` | no (`gemini-3.8-live`) | Modelo de Live API |
+| `AI_ASSISTANT_LIVE_API_VERSION` | no (`v1beta`) | La guía de tokens efímeros dice `v1beta`; el SDK JS 3.12 aún avisa `v1alpha`. Si el token falla con 404, probar `v1alpha` |
+| `AI_ASSISTANT_LIVE_MAX_CALL_MINUTES` | no (10, máx. 30) | Duración máxima de una llamada |
+| `AI_ASSISTANT_LIVE_DAILY_CALLS` | no (5) | Llamadas por cliente cada 24 h |
+| `AI_ASSISTANT_LIVE_VIDEO` | no (`true`) | `false` deja solo voz |
+| `AI_ASSISTANT_LIVE_FRAME_INTERVAL_MS` | no (1000) | Una foto cada tanto (mín. 500) |
+| `AI_ASSISTANT_LIVE_FRAME_MAX_SIDE` | no (768) | Lado mayor de cada foto en px |
+| `AI_ASSISTANT_LIVE_MEDIA_RESOLUTION` | no (`MEDIA_RESOLUTION_MEDIUM`) | `LOW` baja el costo del video |
+| `AI_ASSISTANT_LIVE_ALL_VIDEO_IN_TURN` | no (`true`) | Manda todas las fotos con el turno, también las de los silencios (por ejemplo una serie) |
+| `AI_ASSISTANT_LIVE_VOICE` | no | Voz prediseñada de Gemini, p. ej. `Kore` |
+
+### App: build nativa
+
+La llamada usa `react-native-audio-api` 1.0.2 (micrófono en PCM y reproducción en cola, con la
+sesión de audio de llamada de voz para cancelar eco). Es código nativo: **necesita una build
+nueva**; un OTA no la trae, y por el `runtimeVersion` de huella las builds viejas no reciben este
+JS. `ios/` y `android/` están en el repo: se añadió `MODIFY_AUDIO_SETTINGS` al
+`AndroidManifest.xml` y el plugin con sus opciones en `app.config.ts`; en una Mac corre
+`pod install` para actualizar `Podfile.lock`. La cámara usa `expo-camera` y
+`expo-image-manipulator`, que ya estaban.
+
+### Cómo probar
+
+1. Backend: `AI_ASSISTANT_LIVE_ENABLED=true` y una clave de Gemini con facturación. Revisar en
+   el log `ai_assistant_live_started` y, si falla, `ai_assistant_live_token_failed` con el
+   estado y el cuerpo de Google.
+2. App: build de desarrollo (`expo run:ios` / `expo run:android`) en un teléfono físico; el
+   simulador de iOS no tiene cámara y su micrófono no cancela eco.
+3. En una conversación del copiloto aparece el botón de teléfono arriba. Probar: «¿qué como
+   hoy?» (debe usar la herramienta y mostrar la tarjeta), interrumpirlo mientras habla,
+   silenciar el micrófono, encender la cámara y mostrar una sentadilla, voltear la cámara,
+   mandar la app al fondo (cuelga), y dejar correr una llamada más de 10 min con
+   `AI_ASSISTANT_LIVE_MAX_CALL_MINUTES=12` para ver la reconexión.
+4. Al colgar, la transcripción aparece como mensajes en el chat.
+
+### Pendiente
+
+- Texto de privacidad y consentimiento: la pantalla previa dice que la voz y la cámara van a
+  Google y que solo se guarda el texto; falta revisarlo con la política de privacidad.
+- En Android antes de la 12 no hay modo de comunicación: el eco puede cortar las respuestas.
+- Si el backend corre en dos instancias, el límite diario y la caché de contexto son por
+  instancia.
+
 ## Bitácora
 
 Ver [PROGRESS.md](./PROGRESS.md).
