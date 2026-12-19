@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useAurora } from '../../theme/aurora';
 import type { AiAssistantFeedbackRating, AiAssistantMessage } from '../../types/aiAssistant';
-import { CHAT_AVATAR_GAP, CHAT_AVATAR_SLOT, ChatSuggestionChip } from '../chat-kit';
+import { ChatSuggestionChip } from '../chat-kit';
 
 const RATINGS: {
   rating: AiAssistantFeedbackRating;
@@ -14,7 +14,7 @@ const RATINGS: {
   { rating: 'negative', icon: 'thumbs-down', label: 'No me sirvió esta respuesta' },
 ];
 
-/** Thumbs up or down, at the right of an answer's "IA · hora" line. */
+/** Thumbs up or down, at the start of an answer's footer, before the IA tag and the time. */
 export const AiAssistantRatingButtons: React.FC<{
   message: AiAssistantMessage;
   onRate: (messageId: string, rating: AiAssistantFeedbackRating) => void;
@@ -36,7 +36,7 @@ export const AiAssistantRatingButtons: React.FC<{
           >
             <Ionicons
               name={selected ? icon : `${icon}-outline`}
-              size={15}
+              size={17}
               color={selected ? aurora.tones.violet.tone : aurora.faint}
             />
           </Pressable>
@@ -79,14 +79,14 @@ export const AiAssistantAnswerActions: React.FC<Props> = React.memo(
 AiAssistantAnswerActions.displayName = 'AiAssistantAnswerActions';
 
 const styles = StyleSheet.create({
-  ratings: { flexDirection: 'row', gap: 2, marginVertical: -6, marginRight: -6 },
-  rating: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+  // The first icon lines up with the text above it; each button stays 36 wide.
+  ratings: { flexDirection: 'row', gap: 2, marginVertical: -8, marginLeft: -10 },
+  rating: { width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center' },
   quickReplies: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 8,
-    paddingLeft: CHAT_AVATAR_SLOT + CHAT_AVATAR_GAP,
-    marginTop: -2,
+    marginTop: -6,
     marginBottom: 10,
   },
   pressed: { opacity: 0.7 },

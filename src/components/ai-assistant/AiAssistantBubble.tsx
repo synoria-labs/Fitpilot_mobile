@@ -18,10 +18,9 @@ import {
 } from '../../utils/aiAssistantReferences';
 import { formatChatTime } from '../../utils/chatKit';
 import {
-  ChatAvatar,
+  ChatAiBadge,
   ChatFailedRetry,
   ChatMessageMeta,
-  ChatReceivedRow,
   ChatTypingDots,
   createChatBubbleStyles,
 } from '../chat-kit';
@@ -45,8 +44,6 @@ type Props = {
   streaming?: boolean;
   /** The typed-out text is fully shown and no more is coming. */
   onAnimationEnd?: (messageId: string) => void;
-  /** The copilot's avatar goes next to the last answer of each group. */
-  showAvatar?: boolean;
   /** Under a failed question that can be sent again. */
   onRetry?: () => void;
   retryDisabled?: boolean;
@@ -60,7 +57,6 @@ export const AiAssistantBubble: React.FC<Props> = React.memo(
     animate = false,
     streaming = false,
     onAnimationEnd,
-    showAvatar = true,
     onRetry,
     retryDisabled,
     onRate,
@@ -120,6 +116,8 @@ export const AiAssistantBubble: React.FC<Props> = React.memo(
     }, [animate, caughtUp, streaming, message.id, onAnimationEnd]);
 
     if (isUser) {
+      // Your question is the only bubble in this chat: light blue, on the right,
+      // with its time under it.
       return (
         <View style={styles.sentBlock}>
           <View
@@ -132,8 +130,10 @@ export const AiAssistantBubble: React.FC<Props> = React.memo(
             >
               {content}
             </Text>
-            <ChatMessageMeta side="sent" failed={failed} text={time} />
           </View>
+          {time && !(failed && onRetry) ? (
+            <ChatMessageMeta side="sent" failed={failed} text={time} />
+          ) : null}
           {failed && onRetry ? (
             <ChatFailedRetry onPress={onRetry} disabled={retryDisabled} />
           ) : null}
@@ -141,106 +141,106 @@ export const AiAssistantBubble: React.FC<Props> = React.memo(
       );
     }
 
-    const hasBubble = Boolean(content) || typing;
-    const avatar = showAvatar ? <ChatAvatar identity="copilot" size={26} /> : null;
+    const hasAnswer = Boolean(content) || typing;
 
-    const bubble = (
-      <ChatReceivedRow avatar={avatar}>
-        <View style={[bubbleStyles.bubble, bubbleStyles.received]}>
-          {typing && !visibleText ? (
-            // The answer has started but no words have arrived yet.
-            <ChatTypingDots identity="copilot" label="El asistente está escribiendo" />
-          ) : (
-            <>
-              {hasText ? (
-                <Text
-                  selectable
-                  onPress={typing ? skip : undefined}
-                  style={[bubbleStyles.text, bubbleStyles.textReceived]}
-                  accessibilityLabel={`Asistente: ${content}`}
-                  accessibilityHint={typing ? 'Toca para ver la respuesta completa' : undefined}
-                >
-                  {textPieces.map((piece, index) => {
-                    if (piece.kind === 'text') return piece.text;
-                    const cited = sources.length
-                      ? piece.ns
-                          .map((n) => sources.find((entry) => entry.n === n && entry.verified))
-                          .filter((entry): entry is AiAssistantSourceV1 => entry !== undefined)
-                      : [];
-                    if (!cited.length && typing && !sources.length) {
-                      return (
-                        <React.Fragment key={index}>
-                          {' '}
-                          <AiAssistantCitationPlaceholder ns={piece.ns} />
-                        </React.Fragment>
-                      );
-                    }
-                    if (!cited.length) {
-                      return (
-                        <Text key={index} style={[styles.cite, { color: aurora.muted }]}>
-                          {` [${piece.ns.join(', ')}]`}
-                        </Text>
-                      );
-                    }
+    // Like ChatGPT and Claude: no bubble, avatar or name. The text starts at
+    // the left edge and takes the whole width.
+    const answer = (
+      <View style={styles.answer}>
+        {typing && !visibleText ? (
+          // The answer has started but no words have arrived yet.
+          <ChatTypingDots identity="copilot" label="El asistente está escribiendo" />
+        ) : (
+          <>
+            {hasText ? (
+              <Text
+                selectable
+                onPress={typing ? skip : undefined}
+                style={[bubbleStyles.text, bubbleStyles.textReceived]}
+                accessibilityLabel={`Asistente: ${content}`}
+                accessibilityHint={typing ? 'Toca para ver la respuesta completa' : undefined}
+              >
+                {textPieces.map((piece, index) => {
+                  if (piece.kind === 'text') return piece.text;
+                  const cited = sources.length
+                    ? piece.ns
+                        .map((n) => sources.find((entry) => entry.n === n && entry.verified))
+                        .filter((entry): entry is AiAssistantSourceV1 => entry !== undefined)
+                    : [];
+                  if (!cited.length && typing && !sources.length) {
                     return (
                       <React.Fragment key={index}>
                         {' '}
-                        <AiAssistantCitationTag
-                          sources={cited}
-                          onPress={() => setOpenSources(cited)}
-                        />
+                        <AiAssistantCitationPlaceholder ns={piece.ns} />
                       </React.Fragment>
                     );
-                  })}
-                  {typing && !references ? <Text style={{ color: aurora.muted }}> ▍</Text> : null}
-                </Text>
-              ) : null}
-              {showSources ? (
-                <AiAssistantSources
-                  sources={sources}
-                  note={references?.note ?? null}
-                  flush={!hasText}
-                />
-              ) : referencesPending && references ? (
-                <AiAssistantSourcesPlaceholder
-                  count={references.items.length}
-                  note={aiAssistantStreamingNote(references.note)}
-                  typing={typing}
-                  flush={!hasText}
-                />
-              ) : references ? (
-                <AiAssistantReferences references={references} typing={typing} flush={!hasText} />
-              ) : null}
-              <AiAssistantSourceSheet sources={openSources} onClose={() => setOpenSources([])} />
-              {typing ? null : (
-                <ChatMessageMeta
-                  side="received"
-                  text={time ? `IA · ${time}` : 'IA'}
-                  trailing={
-                    message.generationId && onRate ? (
-                      <AiAssistantRatingButtons message={message} onRate={onRate} />
-                    ) : undefined
                   }
-                />
-              )}
-            </>
-          )}
-        </View>
-      </ChatReceivedRow>
+                  if (!cited.length) {
+                    return (
+                      <Text key={index} style={[styles.cite, { color: aurora.muted }]}>
+                        {` [${piece.ns.join(', ')}]`}
+                      </Text>
+                    );
+                  }
+                  return (
+                    <React.Fragment key={index}>
+                      {' '}
+                      <AiAssistantCitationTag
+                        sources={cited}
+                        onPress={() => setOpenSources(cited)}
+                      />
+                    </React.Fragment>
+                  );
+                })}
+                {typing && !references ? <Text style={{ color: aurora.muted }}> ▍</Text> : null}
+              </Text>
+            ) : null}
+            {showSources ? (
+              <AiAssistantSources
+                sources={sources}
+                note={references?.note ?? null}
+                flush={!hasText}
+              />
+            ) : referencesPending && references ? (
+              <AiAssistantSourcesPlaceholder
+                count={references.items.length}
+                note={aiAssistantStreamingNote(references.note)}
+                typing={typing}
+                flush={!hasText}
+              />
+            ) : references ? (
+              <AiAssistantReferences references={references} typing={typing} flush={!hasText} />
+            ) : null}
+            <AiAssistantSourceSheet sources={openSources} onClose={() => setOpenSources([])} />
+            {typing ? null : (
+              // Rate it, then the IA tag and the time: the answer's only label.
+              <View style={styles.footer}>
+                {message.generationId && onRate ? (
+                  <AiAssistantRatingButtons message={message} onRate={onRate} />
+                ) : null}
+                <ChatAiBadge />
+                {time ? (
+                  <Text style={[bubbleStyles.metaText, bubbleStyles.metaTextReceived]}>
+                    {time}
+                  </Text>
+                ) : null}
+              </View>
+            )}
+          </>
+        )}
+      </View>
     );
 
-    if (!cards.length) return <View style={styles.receivedBlock}>{bubble}</View>;
+    if (!cards.length) return <View style={styles.receivedBlock}>{answer}</View>;
     return (
       <View style={styles.receivedBlock}>
-        <ChatReceivedRow fill avatar={hasBubble ? null : avatar}>
-          <AiAssistantMessageParts
-            cards={cards}
-            // While it streams the answer has no final id; cards cannot act yet.
-            messageId={streaming ? undefined : message.id}
-            actions={message.actions}
-          />
-        </ChatReceivedRow>
-        {hasBubble ? bubble : null}
+        <AiAssistantMessageParts
+          cards={cards}
+          // While it streams the answer has no final id; cards cannot act yet.
+          messageId={streaming ? undefined : message.id}
+          actions={message.actions}
+        />
+        {hasAnswer ? answer : null}
       </View>
     );
   },
@@ -248,7 +248,10 @@ export const AiAssistantBubble: React.FC<Props> = React.memo(
 AiAssistantBubble.displayName = 'AiAssistantBubble';
 
 const styles = StyleSheet.create({
-  sentBlock: { alignItems: 'flex-end', marginBottom: 8 },
-  receivedBlock: { marginBottom: 8 },
+  // 22 between turns of different people, as in both chats.
+  sentBlock: { alignItems: 'flex-end', marginBottom: 22 },
+  receivedBlock: { gap: 12, marginBottom: 22 },
+  answer: { alignSelf: 'stretch' },
+  footer: { flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 8 },
   cite: { ...auroraFont('semibold'), fontSize: 12 },
 });

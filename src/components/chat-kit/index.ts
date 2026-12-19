@@ -8,6 +8,7 @@ export {
   ChatFailedRetry,
   ChatMessageMeta,
   ChatReceivedRow,
+  ChatSenderHeader,
   ChatSuggestionChip,
   ChatTypingBubble,
   useChatComposerBarStyle,

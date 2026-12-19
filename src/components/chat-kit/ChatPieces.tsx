@@ -5,32 +5,54 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useThemedStyles } from '../../theme';
 import { auroraFont, useAurora } from '../../theme/aurora';
 import { getChatIdentityTone, type ChatIdentity } from '../../utils/chatKit';
-import { CHAT_AVATAR_GAP, CHAT_AVATAR_SLOT, createChatBubbleStyles } from './chatBubbleStyles';
+import { CHAT_AVATAR_GAP, createChatBubbleStyles } from './chatBubbleStyles';
 import { ChatTypingDots } from './ChatTypingDots';
 
 /**
- * A received message: the avatar of 26 next to the last bubble of each group,
- * an empty slot of the same width next to the others so the bubbles line up.
+ * What the other side sends, from the left edge: up to 84 % of the width for
+ * a bubble, the whole width for a card. No avatar slot: the professional's
+ * photo goes in the header above each group and the copilot has none.
  */
 export const ChatReceivedRow: React.FC<{
-  avatar?: React.ReactNode;
-  /** Cards take the whole width next to the slot; bubbles stay narrower. */
+  /** Cards take the whole width; bubbles stay narrower. */
   fill?: boolean;
   children: React.ReactNode;
   style?: StyleProp<ViewStyle>;
-}> = ({ avatar, fill = false, children, style }) => (
-  <View style={[styles.receivedRow, fill ? styles.receivedRowFill : null, style]}>
-    <View style={styles.avatarSlot}>{avatar ?? null}</View>
-    <View style={[styles.receivedContent, fill ? styles.receivedContentFill : null]}>{children}</View>
-  </View>
+}> = ({ fill = false, children, style }) => (
+  <View style={[styles.receivedRow, fill ? styles.receivedRowFill : null, style]}>{children}</View>
 );
 
-/** Time under the text; the care team chat adds the read ticks after it. */
+/**
+ * Above the first message of each group the professional sends: their photo
+ * or initials, their name in blue and the time. The rest of the group shares it.
+ */
+export const ChatSenderHeader: React.FC<{
+  avatar: React.ReactNode;
+  name: string;
+  time: string;
+}> = ({ avatar, name, time }) => {
+  const aurora = useAurora();
+  return (
+    <View
+      style={styles.senderHeader}
+      accessible
+      accessibilityLabel={time ? `${name}, ${time}` : name}
+    >
+      {avatar}
+      <Text numberOfLines={1} style={[styles.senderName, { color: aurora.tones.blue.ink }]}>
+        {name}
+      </Text>
+      {time ? <Text style={[styles.senderTime, { color: aurora.faint }]}>{time}</Text> : null}
+    </View>
+  );
+};
+
+/** Time under your bubble or the copilot's answer; the care team chat adds the read ticks. */
 export const ChatMessageMeta: React.FC<{
   side: 'sent' | 'received';
   failed?: boolean;
   children?: React.ReactNode;
-  /** "IA · 1:05 p.m." on the left, with the feedback buttons on the right. */
+  /** Anything that goes at the far end of the line, opposite the time. */
   trailing?: React.ReactNode;
   text: string;
 }> = ({ side, failed = false, text, children, trailing }) => {
@@ -83,19 +105,31 @@ export const ChatFailedRetry: React.FC<{ onPress: () => void; disabled?: boolean
   );
 };
 
-/** The three dots inside a received bubble, next to the avatar of whoever writes. */
+/**
+ * Who is writing. With the professional, their photo and the three dots in a
+ * white bubble; the copilot has no bubble, so only its violet dots show.
+ */
 export const ChatTypingBubble: React.FC<{
   identity: ChatIdentity;
-  avatar: React.ReactNode;
+  /** The professional's photo; the copilot shows none. */
+  avatar?: React.ReactNode;
   label: string;
 }> = ({ identity, avatar, label }) => {
   const bubble = useThemedStyles(createChatBubbleStyles);
+  if (identity === 'copilot') {
+    return (
+      <View style={styles.typingPlain} accessibilityLiveRegion="polite">
+        <ChatTypingDots identity={identity} label={label} />
+      </View>
+    );
+  }
   return (
-    <ChatReceivedRow avatar={avatar} style={styles.typingRow}>
+    <View style={styles.typingRow}>
+      {avatar ?? null}
       <View style={[bubble.bubble, bubble.received]} accessibilityLiveRegion="polite">
         <ChatTypingDots identity={identity} label={label} />
       </View>
-    </ChatReceivedRow>
+    </View>
   );
 };
 
@@ -150,15 +184,15 @@ export const ChatEmptyState: React.FC<{
   );
 };
 
-/** The day chip between messages: "Hoy", "Ayer" or a date. */
+/** The day between messages: "Hoy", "Ayer" or a date, with a hairline at each side. */
 export const ChatDateChip: React.FC<{ label: string }> = ({ label }) => {
   const aurora = useAurora();
   if (!label) return null;
   return (
-    <View
-      style={[styles.dateChip, { backgroundColor: aurora.glass, borderColor: aurora.glassBorder }]}
-    >
-      <Text style={[styles.dateChipText, { color: aurora.muted }]}>{label}</Text>
+    <View style={styles.dateRow} accessibilityRole="header">
+      <View style={[styles.dateLine, { backgroundColor: aurora.border }]} />
+      <Text style={[styles.dateText, { color: aurora.faint }]}>{label}</Text>
+      <View style={[styles.dateLine, { backgroundColor: aurora.border }]} />
     </View>
   );
 };
@@ -207,17 +241,16 @@ export const useChatComposerBottomPadding = (): number => {
 };
 
 const styles = StyleSheet.create({
-  receivedRow: {
+  receivedRow: { alignItems: 'flex-start' },
+  receivedRowFill: { alignItems: 'stretch' },
+  senderHeader: {
     flexDirection: 'row',
-    alignItems: 'flex-end',
+    alignItems: 'center',
     gap: CHAT_AVATAR_GAP,
-    // 82 % of the row like the sent bubbles, measured from the avatar's edge.
-    maxWidth: '88%',
+    marginBottom: 6,
   },
-  receivedRowFill: { maxWidth: '100%' },
-  avatarSlot: { width: CHAT_AVATAR_SLOT },
-  receivedContent: { flexShrink: 1, minWidth: 0 },
-  receivedContentFill: { flex: 1 },
+  senderName: { ...auroraFont('extrabold'), fontSize: 14, lineHeight: 18, flexShrink: 1 },
+  senderTime: { ...auroraFont('semibold'), fontSize: 12, lineHeight: 16 },
   metaSpread: { justifyContent: 'space-between' },
   metaStart: { flexDirection: 'row', alignItems: 'center', gap: 4 },
   retry: {
@@ -229,7 +262,8 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   retryText: { ...auroraFont('bold'), fontSize: 12 },
-  typingRow: { marginTop: 2 },
+  typingRow: { flexDirection: 'row', alignItems: 'center', gap: CHAT_AVATAR_GAP, marginTop: 2 },
+  typingPlain: { alignSelf: 'flex-start', paddingVertical: 4 },
   chip: {
     minHeight: 36,
     justifyContent: 'center',
@@ -256,15 +290,9 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     textAlign: 'center',
   },
-  dateChip: {
-    alignSelf: 'center',
-    marginVertical: 4,
-    paddingVertical: 4,
-    paddingHorizontal: 12,
-    borderRadius: 999,
-    borderWidth: 1,
-  },
-  dateChipText: { ...auroraFont('bold'), fontSize: 11 },
+  dateRow: { flexDirection: 'row', alignItems: 'center', gap: 10, marginVertical: 6 },
+  dateLine: { flex: 1, height: StyleSheet.hairlineWidth },
+  dateText: { ...auroraFont('bold'), fontSize: 11, lineHeight: 14 },
   emptyChips: {
     flexDirection: 'row',
     flexWrap: 'wrap',

@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AuroraTokens } from '../theme/aurora';
 import {
-  endsReceivedGroup,
+  endsChatGroup,
   formatChatDateLabel,
   formatChatTime,
   startsChatDay,
+  startsChatGroup,
   getChatIdentityTone,
   getChatInitials,
 } from './chatKit';
@@ -42,43 +43,51 @@ describe('getChatInitials', () => {
   });
 });
 
-describe('endsReceivedGroup', () => {
-  type Item = { from: string };
+describe('startsChatGroup and endsChatGroup', () => {
+  type Item = { from: string; at: string };
+  const day1 = new Date(2026, 11, 18, 9, 0).toISOString();
+  const day2 = new Date(2026, 11, 19, 9, 0).toISOString();
   const items: Item[] = [
-    { from: 'ana' },
-    { from: 'ana' },
-    { from: 'me' },
-    { from: 'ana' },
-    { from: 'luis' },
-    { from: 'luis' },
+    { from: 'ana', at: day1 },
+    { from: 'ana', at: day1 },
+    { from: 'me', at: day1 },
+    { from: 'me', at: day2 },
+    { from: 'ana', at: day2 },
+    { from: 'luis', at: day2 },
   ];
-  const received = (item: Item) => item.from !== 'me';
   const sender = (item: Item) => item.from;
+  const dateOf = (item: Item) => item.at;
 
-  it('marks only the last received bubble of each run', () => {
-    expect(items.map((_, index) => endsReceivedGroup(items, index, received, sender))).toEqual([
-      false,
+  it('opens a group where the sender changes', () => {
+    expect(items.map((_, index) => startsChatGroup(items, index, sender))).toEqual([
       true,
       false,
       true,
       false,
+      true,
       true,
     ]);
   });
 
-  it('treats every received run as one sender when no key is given', () => {
-    expect(items.map((_, index) => endsReceivedGroup(items, index, received))).toEqual([
+  it('closes a group where the sender changes', () => {
+    expect(items.map((_, index) => endsChatGroup(items, index, sender))).toEqual([
       false,
       true,
       false,
-      false,
-      false,
+      true,
+      true,
       true,
     ]);
+  });
+
+  it('splits a group at a new day when given the dates', () => {
+    expect(startsChatGroup(items, 3, sender, dateOf)).toBe(true);
+    expect(endsChatGroup(items, 2, sender, dateOf)).toBe(true);
   });
 
   it('is false for an index out of range', () => {
-    expect(endsReceivedGroup(items, 10, received)).toBe(false);
+    expect(startsChatGroup(items, 10, sender)).toBe(false);
+    expect(endsChatGroup(items, -1, sender)).toBe(false);
   });
 });
 

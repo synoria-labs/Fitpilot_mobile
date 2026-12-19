@@ -38,7 +38,7 @@ import { auroraFont, getAuroraTokens } from '../../theme/aurora';
 import { AI_ASSISTANT_SUGGESTIONS, describeUnavailableContext } from '../../utils/aiAssistant';
 import { AI_ASSISTANT_UNTITLED } from '../../utils/aiAssistantConversations';
 import { describeAiAssistantNotice } from '../../utils/aiAssistantNotice';
-import { endsReceivedGroup, formatChatDateLabel, startsChatDay } from '../../utils/chatKit';
+import { formatChatDateLabel, startsChatDay } from '../../utils/chatKit';
 import type { AiAssistantMessage } from '../../types/aiAssistant';
 
 type Props = {
@@ -295,7 +295,6 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
                 animate={item.id === animatedMessageId}
                 streaming={item.id === streamingMessageId}
                 onAnimationEnd={finishAnimation}
-                showAvatar={endsReceivedGroup(messages, index, (message) => message.role === 'assistant')}
                 // Only the last question can be sent again.
                 onRetry={item.id === lastMessageId ? handleRetry : undefined}
                 retryDisabled={isSending}
@@ -355,11 +354,7 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
           ListFooterComponent={
             <View>
               {isSending && !streamingMessageId ? (
-                <ChatTypingBubble
-                  identity="copilot"
-                  avatar={<ChatAvatar identity="copilot" size={26} />}
-                  label="El asistente está escribiendo"
-                />
+                <ChatTypingBubble identity="copilot" label="El asistente está escribiendo" />
               ) : null}
               {errorMessage ? (
                 <Text style={styles.errorText} accessibilityLiveRegion="polite">
@@ -389,7 +384,7 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
   return StyleSheet.create({
     flex: { flex: 1 },
     safeArea: { flex: 1, backgroundColor: aurora.ground },
-    listContent: { paddingHorizontal: 16, paddingTop: 6, paddingBottom: 12, flexGrow: 1 },
+    listContent: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 12, flexGrow: 1 },
     disclaimer: {
       ...auroraFont('semibold'),
       alignSelf: 'center',
