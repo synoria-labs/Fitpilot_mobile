@@ -59,6 +59,7 @@ import {
   ChatHeaderButton,
   ChatMessageMeta,
   ChatReceivedRow,
+  ChatSenderHeader,
   ChatSuggestionChip,
   ChatTypingBubble,
   createChatBubbleStyles,
@@ -100,11 +101,12 @@ import type {
 } from '../../src/types/chat';
 import { hapticError, hapticImpactLight, hapticSuccess } from '../../src/utils/haptics';
 import {
-  endsReceivedGroup,
+  endsChatGroup,
   formatChatDateLabel,
   formatChatTime,
   getChatInitials,
   startsChatDay,
+  startsChatGroup,
 } from '../../src/utils/chatKit';
 
 const MAX_FILES_PER_MESSAGE = 4;
@@ -455,7 +457,7 @@ const getReplyPreview = (
 const MessageBubble = React.memo(function MessageBubble({
   message,
   isMine,
-  avatar,
+  showMeta,
   senderLabel,
   onReply,
   onDelete,
@@ -469,8 +471,8 @@ const MessageBubble = React.memo(function MessageBubble({
 }: {
   message: LocalChatMessage;
   isMine: boolean;
-  /** Received messages: the avatar next to the last bubble of a group, else null. */
-  avatar: React.ReactNode;
+  /** Yours: the time and read ticks under the last bubble of a group. */
+  showMeta: boolean;
   senderLabel: (senderId: number | null) => string;
   onReply: (message: ChatMessage) => void;
   onDelete: (message: ChatMessage) => void;
@@ -483,7 +485,6 @@ const MessageBubble = React.memo(function MessageBubble({
   isHighlighted: boolean;
 }) {
   const { width } = useWindowDimensions();
-  const { theme } = useAppTheme();
   const aurora = useAurora();
   const styles = useThemedStyles(createStyles);
   const bubble = useThemedStyles(createChatBubbleStyles);
@@ -516,11 +517,9 @@ const MessageBubble = React.memo(function MessageBubble({
       { text: 'Cancelar', style: 'cancel' },
     ]);
   };
-  // A failed bubble is pale rose, so what is inside goes back to the normal ink.
-  const onBlue = isMine && !isFailedSend;
-  const receiptColor = message.delivery_status === 'READ'
-    ? (theme.isDark ? '#075985' : '#a5f3fc')
-    : aurora.onTone;
+  // The ticks sit under the bubble on the chat's ground: blue once it was seen.
+  const receiptColor =
+    message.delivery_status === 'READ' ? aurora.tones.blue.tone : aurora.faint;
 
   const content = (
     <TouchableOpacity
@@ -539,37 +538,20 @@ const MessageBubble = React.memo(function MessageBubble({
       {message.reply_to ? (
         <TouchableOpacity
           activeOpacity={0.78}
-          style={[
-            styles.replyBlock,
-            onBlue ? styles.replyBlockMine : null,
-          ]}
+          style={styles.replyBlock}
           onPress={() => onReferencePress(message.reply_to?.id ?? 0)}
         >
-          <Text
-            style={[
-              styles.replyAuthor,
-              onBlue ? styles.replyAuthorMine : null,
-            ]}
-            numberOfLines={1}
-          >
+          <Text style={styles.replyAuthor} numberOfLines={1}>
             {senderLabel(message.reply_to.sender_id)}
           </Text>
-          <Text
-            style={[
-              styles.replyText,
-              onBlue ? styles.replyTextMine : null,
-            ]}
-            numberOfLines={1}
-          >
+          <Text style={styles.replyText} numberOfLines={1}>
             {getReplyPreview(message.reply_to)}
           </Text>
         </TouchableOpacity>
       ) : null}
 
       {message.is_deleted ? (
-        <Text style={[styles.messageDeleted, onBlue ? bubble.textSent : null]}>
-          Mensaje eliminado
-        </Text>
+        <Text style={styles.messageDeleted}>Mensaje eliminado</Text>
       ) : message.body ? (
         <Text
           style={[
@@ -586,7 +568,8 @@ const MessageBubble = React.memo(function MessageBubble({
             <AttachmentPreview
               key={attachment.id}
               attachment={attachment}
-              isMine={onBlue}
+              // Both bubbles are light now, so audio uses its regular colours.
+              isMine={false}
               activeAudioAttachmentId={activeAudioAttachmentId}
               onAudioActiveChange={onAudioActiveChange}
               onPreview={onPreviewAttachment}
@@ -595,12 +578,24 @@ const MessageBubble = React.memo(function MessageBubble({
           ))}
         </View>
       ) : null}
-      <ChatMessageMeta
-        side={isMine ? 'sent' : 'received'}
-        failed={isFailedSend}
-        text={isPendingSend ? 'Enviando' : formatChatTime(message.created_at)}
-      >
-        {isMine && !isFailedSend ? (
+    </TouchableOpacity>
+  );
+
+  // The professional's time goes in the header above the group.
+  if (!isMine) {
+    return <ChatReceivedRow>{content}</ChatReceivedRow>;
+  }
+
+  return (
+    <View style={styles.sentBlock}>
+      {content}
+      {isFailedSend ? (
+        <ChatFailedRetry onPress={() => onRetry(message)} />
+      ) : showMeta || isPendingSend ? (
+        <ChatMessageMeta
+          side="sent"
+          text={isPendingSend ? 'Enviando' : formatChatTime(message.created_at)}
+        >
           <View
             accessibilityLabel={
               isPendingSend ? 'Enviando' : getDeliveryReceiptLabel(message.delivery_status)
@@ -618,22 +613,11 @@ const MessageBubble = React.memo(function MessageBubble({
                     : 'checkmark-done'
               }
               size={isPendingSend ? 13 : 15}
-              color={isPendingSend ? aurora.onTone : receiptColor}
+              color={isPendingSend ? aurora.faint : receiptColor}
             />
           </View>
-        ) : null}
-      </ChatMessageMeta>
-    </TouchableOpacity>
-  );
-
-  if (!isMine) {
-    return <ChatReceivedRow avatar={avatar}>{content}</ChatReceivedRow>;
-  }
-
-  return (
-    <View style={styles.sentBlock}>
-      {content}
-      {isFailedSend ? <ChatFailedRetry onPress={() => onRetry(message)} /> : null}
+        </ChatMessageMeta>
+      ) : null}
     </View>
   );
 });
@@ -1835,15 +1819,9 @@ export default function ChatScreen() {
                 ) : messages.length ? (
                   messages.map((message, index) => {
                     const isMine = message.sender_id === currentUserId;
-                    const endsGroup = endsReceivedGroup(
-                      messages,
-                      index,
-                      (item) => item.sender_id !== currentUserId,
-                      (item) => item.sender_id,
-                    );
-                    // The typing bubble carries the avatar while the professional writes.
-                    const showAvatar =
-                      endsGroup && !(isProfessionalTyping && index === messages.length - 1);
+                    const senderOf = (item: LocalChatMessage) => item.sender_id;
+                    const dayOf = (item: LocalChatMessage) => item.created_at;
+                    const startsGroup = startsChatGroup(messages, index, senderOf, dayOf);
 
                     return (
                       <React.Fragment key={message.id}>
@@ -1851,11 +1829,7 @@ export default function ChatScreen() {
                           <ChatDateChip label={formatChatDateLabel(message.created_at)} />
                         ) : null}
                         <View
-                          style={
-                            index > 0 && messages[index - 1].sender_id !== message.sender_id
-                              ? styles.messageGroupStart
-                              : null
-                          }
+                          style={index > 0 && startsGroup ? styles.messageGroupStart : null}
                           onLayout={(event) => {
                             messageOffsetsRef.current.set(
                               message.id,
@@ -1863,14 +1837,20 @@ export default function ChatScreen() {
                             );
                           }}
                         >
+                          {!isMine && startsGroup ? (
+                            // Their photo, name and time above each group, like WhatsApp.
+                            <ChatSenderHeader
+                              avatar={
+                                <ConversationAvatar conversation={activeConversation} size={26} />
+                              }
+                              name={getSenderLabel(message.sender_id)}
+                              time={formatChatTime(message.created_at)}
+                            />
+                          ) : null}
                           <MessageBubble
                             message={message}
                             isMine={isMine}
-                            avatar={
-                              showAvatar ? (
-                                <ConversationAvatar conversation={activeConversation} size={26} />
-                              ) : null
-                            }
+                            showMeta={endsChatGroup(messages, index, senderOf, dayOf)}
                             senderLabel={getSenderLabel}
                             onReply={setReplyToMessage}
                             onDelete={handleDeleteMessage}
@@ -2358,7 +2338,8 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
     messagesContent: {
       flexGrow: 1,
       justifyContent: 'flex-end',
-      gap: 8,
+      // 6 between messages of one turn, 22 where someone else starts.
+      gap: 6,
       padding: spacing.md,
       paddingBottom: spacing.lg,
     },
@@ -2419,10 +2400,6 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
       paddingHorizontal: 10,
       paddingVertical: 8,
     },
-    replyBlockMine: {
-      borderLeftColor: aurora.onTone,
-      backgroundColor: theme.isDark ? 'rgba(6,16,31,0.1)' : 'rgba(255,255,255,0.15)',
-    },
     replyAuthor: {
       color: aurora.tones.blue.tone,
       fontSize: 10,
@@ -2430,24 +2407,18 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
       letterSpacing: 1,
       textTransform: 'uppercase',
     },
-    replyAuthorMine: {
-      color: aurora.onTone,
-    },
     replyText: {
       marginTop: 2,
       color: aurora.muted,
       fontSize: fontSize.xs,
       ...auroraFont('bold'),
     },
-    replyTextMine: {
-      color: aurora.onTone,
-    },
     sentBlock: {
       alignItems: 'flex-end',
     },
-    // A little more air where the other side starts talking.
+    // 22 in all where someone else starts talking, with the list's gap of 6.
     messageGroupStart: {
-      marginTop: 6,
+      marginTop: 16,
     },
     proposalRow: {
       flexDirection: 'row',

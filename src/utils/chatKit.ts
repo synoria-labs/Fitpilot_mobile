@@ -68,18 +68,46 @@ export const getChatInitials = (
 };
 
 /**
- * Whether the message at `index` is the last of a run of received messages
- * from the same sender. The avatar of 26 goes next to that bubble only.
+ * Whether two neighbouring messages belong to the same group: the same sender
+ * on the same day. A day chip always opens a new group.
  */
-export const endsReceivedGroup = <T>(
+const sameChatGroup = <T>(
+  left: T,
+  right: T,
+  senderKey: (item: T) => string | number | null,
+  dateOf?: (item: T) => string,
+): boolean =>
+  senderKey(left) === senderKey(right) &&
+  (!dateOf || getChatDateKey(dateOf(left)) === getChatDateKey(dateOf(right)));
+
+/**
+ * Whether the message at `index` opens a group of messages from one sender.
+ * The professional's photo, name and time go above that message only.
+ */
+export const startsChatGroup = <T>(
   items: readonly T[],
   index: number,
-  isReceived: (item: T) => boolean,
-  senderKey: (item: T) => string | number | null = () => null,
+  senderKey: (item: T) => string | number | null,
+  dateOf?: (item: T) => string,
 ): boolean => {
   const item = items[index];
-  if (item === undefined || !isReceived(item)) return false;
+  if (item === undefined) return false;
+  const previous = items[index - 1];
+  return previous === undefined || !sameChatGroup(previous, item, senderKey, dateOf);
+};
+
+/**
+ * Whether the message at `index` closes a group of messages from one sender.
+ * Your time and read ticks go under that bubble only.
+ */
+export const endsChatGroup = <T>(
+  items: readonly T[],
+  index: number,
+  senderKey: (item: T) => string | number | null,
+  dateOf?: (item: T) => string,
+): boolean => {
+  const item = items[index];
+  if (item === undefined) return false;
   const next = items[index + 1];
-  if (next === undefined || !isReceived(next)) return true;
-  return senderKey(next) !== senderKey(item);
+  return next === undefined || !sameChatGroup(item, next, senderKey, dateOf);
 };

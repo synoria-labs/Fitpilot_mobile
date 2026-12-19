@@ -30,19 +30,20 @@ export const AiAssistantCitationPlaceholder: React.FC<PillProps> = ({ ns }) => {
 };
 
 type ListProps = {
-  /** References seen so far; one empty card for each. */
+  /** References seen so far; one empty row for each. */
   count: number;
   /** What follows the references, usually the reminder to see a professional. */
   note: string | null;
   /** Text is still arriving: show the cursor after the note. */
   typing?: boolean;
-  /** True when nothing sits above the list, so it needs no divider. */
+  /** True when nothing sits above the list, so it needs no space above. */
   flush?: boolean;
 };
 
 /**
- * The sources while the answer is still arriving: empty cards where each
- * source will show, so the reference is never seen being written.
+ * The sources while the answer is still arriving: empty rows, between the
+ * same hairlines, where each source will show, so the reference is never
+ * seen being written.
  */
 export const AiAssistantSourcesPlaceholder: React.FC<ListProps> = ({
   count,
@@ -54,15 +55,16 @@ export const AiAssistantSourcesPlaceholder: React.FC<ListProps> = ({
   const rows = Math.max(count, 1);
 
   return (
-    <View
-      style={[styles.wrap, { borderTopColor: aurora.border }, flush && styles.flush]}
-      accessibilityLabel="Fuentes, verificando"
-    >
+    <View style={[styles.wrap, flush && styles.flush]} accessibilityLabel="Fuentes, verificando">
       <Text style={[styles.label, { color: aurora.muted }]}>Fuentes</Text>
       {Array.from({ length: rows }, (_, index) => (
         <View
           key={index}
-          style={[styles.card, { backgroundColor: aurora.surface2, borderColor: aurora.border }]}
+          style={[
+            styles.row,
+            { borderTopColor: aurora.border },
+            index === rows - 1 ? [styles.last, { borderBottomColor: aurora.border }] : null,
+          ]}
         >
           <Skeleton width={20} height={20} borderRadius={10} />
           <View style={styles.body}>
@@ -94,23 +96,17 @@ const styles = StyleSheet.create({
     // Sits on the line of text it is part of, like the real tag.
     marginBottom: -4,
   },
-  wrap: {
-    marginTop: 8,
-    paddingTop: 8,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    gap: 6,
-  },
-  flush: { marginTop: 0, paddingTop: 0, borderTopWidth: 0 },
-  label: { ...auroraFont('bold'), fontSize: 12, letterSpacing: 0.2 },
-  card: {
+  wrap: { marginTop: 12 },
+  flush: { marginTop: 0 },
+  label: { ...auroraFont('bold'), fontSize: 12, lineHeight: 16, paddingBottom: 4 },
+  row: {
     flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderRadius: 12,
-    paddingVertical: 10,
-    paddingHorizontal: 9,
+    alignItems: 'center',
+    gap: 10,
+    height: 44,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
-  body: { flex: 1, gap: 6, paddingTop: 2 },
-  note: { ...auroraFont('medium'), fontSize: 12.5, lineHeight: 17, marginTop: 2 },
+  last: { borderBottomWidth: StyleSheet.hairlineWidth },
+  body: { flex: 1, gap: 6 },
+  note: { ...auroraFont('medium'), fontSize: 12.5, lineHeight: 17, marginTop: 8 },
 });
