@@ -101,6 +101,7 @@ describe('card validators', () => {
       'muscle_volume@1',
       'lift_progress@1',
       'source_list@1',
+      'health_trend@1',
     ]);
   });
 });

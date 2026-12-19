@@ -23,6 +23,7 @@ import type {
   LiftUnitV1,
   MuscleVolumePropsV1,
   MuscleVolumeRowV1,
+  HealthTrendPropsV1,
 } from '../types/aiAssistantUi';
 
 /**
@@ -593,6 +594,67 @@ export const validateSourceListV1 = (value: unknown): SourceListPropsV1 | null =
   return sources.length ? { sources } : null;
 };
 
+const HEALTH_METRICS = [
+  'steps',
+  'active_energy_kcal',
+  'exercise_minutes',
+  'total_energy_kcal',
+  'sleep_minutes',
+  'sleep_efficiency_pct',
+  'resting_hr_bpm',
+  'hrv_ms',
+] as const;
+const HEALTH_UNITS = ['pasos', 'kcal', 'min', 'h', '%', 'lpm', 'ms'] as const;
+const HEALTH_RANGES = ['7d', '14d', '30d'] as const;
+const MAX_HEALTH_POINTS = 31;
+
+export const validateHealthTrendV1 = (value: unknown): HealthTrendPropsV1 | null => {
+  if (!isObject(value)) return null;
+  const metric = HEALTH_METRICS.find((entry) => entry === value.metric);
+  const unit = HEALTH_UNITS.find((entry) => entry === value.unit);
+  const range = HEALTH_RANGES.find((entry) => entry === value.range);
+  const label = text(value.label, 60);
+  const days = wholeNumber(value.days, 1);
+  const daysWithData = wholeNumber(value.days_with_data, 1);
+  const average = finite(value.average);
+  const min = finite(value.min);
+  const max = finite(value.max);
+  if (
+    !metric ||
+    !unit ||
+    !range ||
+    !label ||
+    days === null ||
+    daysWithData === null ||
+    average === null ||
+    min === null ||
+    max === null ||
+    !Array.isArray(value.points)
+  ) {
+    return null;
+  }
+  const points: HealthTrendPropsV1['points'] = [];
+  for (const point of value.points.slice(0, MAX_HEALTH_POINTS)) {
+    const date = isObject(point) ? dateKey(point.date) : null;
+    const pointValue = isObject(point) ? finite(point.value) : null;
+    if (!date || pointValue === null) return null;
+    points.push({ date, value: pointValue });
+  }
+  if (!points.length) return null;
+  return {
+    metric,
+    label,
+    unit,
+    range,
+    points,
+    days,
+    days_with_data: daysWithData,
+    average,
+    min,
+    max,
+  };
+};
+
 /**
  * Every card this app can draw, by "component@version". It is also what the
  * app announces to the backend as ui_capabilities.
@@ -609,6 +671,7 @@ export const AI_ASSISTANT_UI_VALIDATORS = {
   'muscle_volume@1': validateMuscleVolumeV1,
   'lift_progress@1': validateLiftProgressV1,
   'source_list@1': validateSourceListV1,
+  'health_trend@1': validateHealthTrendV1,
 } as const;
 
 export type AiAssistantKnownUiKey = keyof typeof AI_ASSISTANT_UI_VALIDATORS;
@@ -800,6 +863,26 @@ export const describeAiAssistantTrendChange = (
   if (Math.abs(change) < 0.05) return 'Sin cambio';
   const sign = change > 0 ? '+' : '−';
   return `${sign}${formatAiAssistantMeasure(Math.abs(change), unit)}`;
+};
+
+const HEALTH_RANGE_LABELS: Record<HealthTrendPropsV1['range'], string> = {
+  '7d': 'Últimos 7 días',
+  '14d': 'Últimos 14 días',
+  '30d': 'Últimos 30 días',
+};
+
+export const describeAiAssistantHealthRange = (range: HealthTrendPropsV1['range']) =>
+  HEALTH_RANGE_LABELS[range];
+
+/** "8,240 pasos", "7.2 h", "92%". */
+export const formatAiAssistantHealthValue = (
+  value: number,
+  unit: HealthTrendPropsV1['unit'],
+): string => {
+  const number = Number.isInteger(value)
+    ? value.toLocaleString('en-US')
+    : value.toFixed(1);
+  return unit === '%' ? `${number}%` : `${number} ${unit}`;
 };
 
 const MAX_QUICK_REPLIES = 3;

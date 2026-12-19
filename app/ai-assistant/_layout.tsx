@@ -10,6 +10,7 @@ export default function AiAssistantLayout() {
         <Stack.Screen name="[conversationId]" />
         <Stack.Screen name="memory" />
         <Stack.Screen name="shares" />
+        <Stack.Screen name="health" />
         {/* A call keeps the screen: no swipe back that would hang up by accident. */}
         <Stack.Screen
           name="call"

@@ -7,6 +7,7 @@ import {
 import { DailyMenuChoiceCard } from './DailyMenuChoiceCard';
 import { ExerciseListCard } from './ExerciseListCard';
 import { FoodSwapCard } from './FoodSwapCard';
+import { HealthTrendCard } from './HealthTrendCard';
 import { LiftProgressCard } from './LiftProgressCard';
 import { MacroRingsCard } from './MacroRingsCard';
 import { MealCard } from './MealCard';
@@ -79,5 +80,9 @@ export const AI_ASSISTANT_CARD_REGISTRY: Record<
   'lift_progress@1': {
     validate: AI_ASSISTANT_UI_VALIDATORS['lift_progress@1'],
     Component: LiftProgressCard as CardComponent,
+  },
+  'health_trend@1': {
+    validate: AI_ASSISTANT_UI_VALIDATORS['health_trend@1'],
+    Component: HealthTrendCard as CardComponent,
   },
 };

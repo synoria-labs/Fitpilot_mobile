@@ -48,6 +48,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -290,34 +291,6 @@ class FitpilotHealthModule : Module() {
     val deferred = CompletableDeferred<Set<String>>()
     pendingPermissionRequest = deferred
 
-    try {
-      // El registro de resultados de Expo exige el hilo principal (@MainThread en onLaunch);
-      // lanzar desde el hilo de la cola de módulos dejaba esa parte al azar del OEM.
-      withContext(Dispatchers.Main) {
-        permissionsLauncher.launch(ArrayList(missing)) { result ->
-          Log.d(TAG, "health permissions dialog closed result size=${result.size}")
-          completePendingPermissionRequest(result)
-        }
-      }
-    } catch (cancelled: CancellationException) {
-      if (pendingPermissionRequest === deferred) {
-        pendingPermissionRequest = null
-      }
-      throw cancelled
-    } catch (failure: Exception) {
-      if (pendingPermissionRequest === deferred) {
-        pendingPermissionRequest = null
-      }
-      // Si el diálogo ni siquiera pudo abrirse, no hay nada que esperar: fallar aquí con el
-      // código tipado es lo que permite al JS mostrar un error accionable en vez de colgar.
-      throw HealthPermissionsException(
-        "No se pudo abrir la ventana de permisos de Health Connect. Abre Health Connect desde tus ajustes y concede los permisos de FitPilot.",
-        failure,
-      )
-    }
-
-    Log.d(TAG, "health permissions request launched missing=${missing.size}")
-
     // Vigilante por ciclo de vida: en API 37 el resultado nunca llega a los callbacks
     // de Expo/RN (la cadena de onActivityResult no se ejecuta pese a que el framework
     // entrega el resultado), así que el deferred puede quedar suspendido para siempre
@@ -326,7 +299,6 @@ class FitpilotHealthModule : Module() {
     // que gane la vía nativa sana, se despierta la petición con vacío; el
     // permissionStatus posterior vuelve a preguntarle al sistema, así que conceder,
     // denegar o cancelar resuelven todos pronto y con el estado real.
-    val hostActivity = appContext.currentActivity as? ComponentActivity
     val resumeObserver = object : LifecycleEventObserver {
       private var sawPause = false
 
@@ -349,13 +321,66 @@ class FitpilotHealthModule : Module() {
         }
       }
     }
-    hostActivity?.lifecycle?.addObserver(resumeObserver)
+    var observedLifecycle: Lifecycle? = null
+
     try {
+      try {
+        // Todo lo que toca la Activity va en el hilo principal: el registro de resultados de
+        // Expo lo exige (@MainThread en onLaunch) y LifecycleRegistry también, en addObserver
+        // y removeObserver. El vigilante llegó a registrarse fuera de este bloque, en el hilo
+        // de la cola de módulos, y lanzaba "Method addObserver must be called on the main
+        // thread" justo DESPUÉS de abrir el diálogo: la promesa se rechazaba con el diálogo ya
+        // en pantalla y la app mostraba "No se pudo conectar" aunque el usuario concediera.
+        // Se registra antes de lanzar para no perder el ON_PAUSE del diálogo.
+        withContext(Dispatchers.Main) {
+          observedLifecycle = observeHostLifecycle(resumeObserver)
+          permissionsLauncher.launch(ArrayList(missing)) { result ->
+            Log.d(TAG, "health permissions dialog closed result size=${result.size}")
+            completePendingPermissionRequest(result)
+          }
+        }
+      } catch (cancelled: CancellationException) {
+        if (pendingPermissionRequest === deferred) {
+          pendingPermissionRequest = null
+        }
+        throw cancelled
+      } catch (failure: Exception) {
+        if (pendingPermissionRequest === deferred) {
+          pendingPermissionRequest = null
+        }
+        // Si el diálogo ni siquiera pudo abrirse, no hay nada que esperar: fallar aquí con el
+        // código tipado es lo que permite al JS mostrar un error accionable en vez de colgar.
+        throw HealthPermissionsException(
+          "No se pudo abrir la ventana de permisos de Health Connect. Abre Health Connect desde tus ajustes y concede los permisos de FitPilot.",
+          failure,
+        )
+      }
+
+      Log.d(TAG, "health permissions request launched missing=${missing.size}")
       deferred.await()
     } finally {
-      hostActivity?.lifecycle?.removeObserver(resumeObserver)
+      observedLifecycle?.let { lifecycle ->
+        withContext(NonCancellable + Dispatchers.Main) {
+          lifecycle.removeObserver(resumeObserver)
+        }
+      }
     }
     Log.d(TAG, "health permissions request finished")
+  }
+
+  /**
+   * Engancha el vigilante al ciclo de vida de la Activity actual. Llamar SOLO desde el hilo
+   * principal. Es una red de seguridad: si no se puede registrar se sigue sin él (la vía
+   * nativa y la recuperación JS siguen ahí), nunca se hace fallar la petición por esto.
+   */
+  private fun observeHostLifecycle(observer: LifecycleEventObserver): Lifecycle? {
+    val lifecycle = (appContext.currentActivity as? ComponentActivity)?.lifecycle ?: return null
+    return runCatching {
+      lifecycle.addObserver(observer)
+      lifecycle
+    }.onFailure { failure ->
+      Log.w(TAG, "health permissions resume watcher not registered", failure)
+    }.getOrNull()
   }
 
   private fun completePendingPermissionRequest(result: Set<String>) {

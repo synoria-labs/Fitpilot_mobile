@@ -130,6 +130,13 @@ function ConversationList() {
             >
               <Text style={styles.link}>Ver lo que compartes</Text>
             </Pressable>
+            <Pressable
+              onPress={() => router.push('/ai-assistant/health')}
+              accessibilityRole="button"
+              hitSlop={6}
+            >
+              <Text style={styles.link}>Datos de salud que puede leer</Text>
+            </Pressable>
             {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
           </View>
         }

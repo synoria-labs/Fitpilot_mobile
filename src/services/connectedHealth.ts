@@ -157,6 +157,18 @@ let permissionRequestInFlight: Promise<FitpilotHealthPermissionStatus> | null = 
 // de HealthKit resuelve siempre y su `granted` significa "tipos respondidos", no concedidos.
 const PERMISSION_REQUEST_FOREGROUND_GRACE_MS = 1_500;
 const PERMISSION_REQUEST_TIMEOUT_MS = 120_000;
+// Si el nativo falla DESPUÉS de abrir el diálogo, la app pasa a segundo plano casi al
+// instante. Si pasado este margen sigue en primer plano es que no llegó a verse ningún
+// diálogo y no hay nada que esperar.
+const PERMISSION_DIALOG_APPEAR_MS = 3_000;
+
+// El binario Android 1.2.1 (versionCode 30) registra su vigilante de ciclo de vida fuera del
+// hilo principal: la llamada nativa se rechaza con este error justo DESPUÉS de abrir el
+// diálogo de Health Connect. El diálogo sigue en pantalla y lo que el usuario conceda queda
+// en el sistema, así que el rechazo no significa "falló": significa "pregunta al volver".
+// Corregido en el nativo; esto rescata a quien siga con el binario afectado vía OTA.
+const isRejectedAfterDialogLaunch = (error: unknown): boolean =>
+  error instanceof Error && /addObserver must be called on the main thread/i.test(error.message);
 
 const requestNativePermissionsWithRecovery =
   (): Promise<FitpilotHealthPermissionStatus> => {
@@ -171,8 +183,13 @@ const requestNativePermissionsWithRecovery =
 
     return new Promise<FitpilotHealthPermissionStatus>((resolve, reject) => {
       let settled = false;
+      // El nativo ya no va a resolver, pero el diálogo sí se abrió: al volver a primer plano
+      // la respuesta del sistema es la definitiva, aunque sea "ningún permiso".
+      let nativeGaveUpAfterLaunch = false;
+      let leftForeground = false;
       let graceTimer: ReturnType<typeof setTimeout> | null = null;
       let timeoutTimer: ReturnType<typeof setTimeout> | null = null;
+      let appearTimer: ReturnType<typeof setTimeout> | null = null;
 
       const cleanup = () => {
         if (graceTimer) {
@@ -183,7 +200,19 @@ const requestNativePermissionsWithRecovery =
           clearTimeout(timeoutTimer);
           timeoutTimer = null;
         }
+        if (appearTimer) {
+          clearTimeout(appearTimer);
+          appearTimer = null;
+        }
         subscription.remove();
+      };
+
+      const settleWithSystemStatus = async () => {
+        try {
+          settleResolve(await FitpilotHealth.getGrantedPermissions());
+        } catch (error) {
+          settleReject(error);
+        }
       };
 
       const settleResolve = (status: FitpilotHealthPermissionStatus) => {
@@ -204,10 +233,30 @@ const requestNativePermissionsWithRecovery =
         reject(error);
       };
 
-      nativePromise.then(settleResolve, settleReject);
+      nativePromise.then(settleResolve, (error: unknown) => {
+        if (!isRejectedAfterDialogLaunch(error)) {
+          settleReject(error);
+          return;
+        }
+        nativeGaveUpAfterLaunch = true;
+        if (leftForeground) {
+          // El diálogo ya está delante: la respuesta llega al volver a primer plano.
+          return;
+        }
+        appearTimer = setTimeout(() => {
+          appearTimer = null;
+          if (!settled && !leftForeground) {
+            void settleWithSystemStatus();
+          }
+        }, PERMISSION_DIALOG_APPEAR_MS);
+      });
 
       const subscription = AppState.addEventListener('change', (state) => {
-        if (state !== 'active' || settled || graceTimer) {
+        if (state !== 'active') {
+          leftForeground = true;
+          return;
+        }
+        if (settled || graceTimer) {
           return;
         }
         // Gracia: al cerrarse el diálogo normal, el nativo resuelve en milisegundos. Solo si
@@ -219,27 +268,45 @@ const requestNativePermissionsWithRecovery =
           }
           try {
             const freshStatus = await FitpilotHealth.getGrantedPermissions();
-            if (freshStatus.granted.length) {
+            if (freshStatus.granted.length || nativeGaveUpAfterLaunch) {
               settleResolve(freshStatus);
             }
-          } catch {
-            // Sin respuesta del sistema: se sigue esperando al nativo (o al timeout).
+          } catch (error) {
+            if (nativeGaveUpAfterLaunch) {
+              settleReject(error);
+            }
+            // Si no, sin respuesta del sistema: se sigue esperando al nativo (o al timeout).
           }
         }, PERMISSION_REQUEST_FOREGROUND_GRACE_MS);
       });
 
-      timeoutTimer = setTimeout(async () => {
-        if (settled) {
-          return;
-        }
-        try {
-          settleResolve(await FitpilotHealth.getGrantedPermissions());
-        } catch (error) {
-          settleReject(error);
+      timeoutTimer = setTimeout(() => {
+        if (!settled) {
+          void settleWithSystemStatus();
         }
       }, PERMISSION_REQUEST_TIMEOUT_MS);
     });
   };
+
+/**
+ * Lo que necesita un sync explícito antes de leer: al menos un permiso.
+ *
+ * En iOS se pide siempre: la hoja de HealthKit no reaparece para tipos ya respondidos y
+ * evita leer con tipos en `notDetermined`. En Android NO es idempotente: el diálogo de
+ * Health Connect vuelve a salir por cualquier permiso que falte (glucosa, presión…, que
+ * muchos deniegan a propósito), así que "Sincronizar" se convertía en "vuelve a pedirme
+ * permisos" en cada toque. Allí solo se pide si no hay ninguno; completar los que faltan
+ * es cosa del botón de permisos.
+ */
+const ensureSyncAuthorization = async (): Promise<FitpilotHealthPermissionStatus> => {
+  if (Platform.OS === 'android') {
+    const current = await FitpilotHealth.getGrantedPermissions();
+    if (current.granted.length) {
+      return current;
+    }
+  }
+  return connectedHealthService.requestPermissions();
+};
 
 export const connectedHealthService = {
   isAvailable: (): Promise<FitpilotHealthAvailability> =>
@@ -405,7 +472,7 @@ export const connectedHealthService = {
     // carrera real que quedaba: que la app pase a segundo plano mientras isAvailable()
     // resuelve. Si eso ocurre no se pide nada y se sincroniza en modo solo lectura.
     if (options.ensureAuthorization && AppState.currentState === 'active') {
-      const status = await connectedHealthService.requestPermissions();
+      const status = await ensureSyncAuthorization();
       if (!status.granted.length) {
         throw new ConnectedHealthPermissionsError();
       }

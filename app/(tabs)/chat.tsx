@@ -42,6 +42,7 @@ import { WebView } from 'react-native-webview';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { io, type Socket } from 'socket.io-client';
 import { AudioMessagePlayer } from '../../src/components/chat/AudioMessagePlayer';
+import { VoiceNoteTranscript } from '../../src/components/chat/VoiceNoteTranscript';
 import { ChatComposer } from '../../src/components/chat/ChatComposer';
 import { ListItemSkeleton, ProfileShortcutButton, TabScreenWrapper } from '../../src/components/common';
 import { AuroraBackdrop } from '../../src/components/aurora';
@@ -397,13 +398,16 @@ const AttachmentPreview = ({
 
   if (attachment.type === 'AUDIO') {
     return (
-      <AudioMessagePlayer
-        attachment={attachment}
-        isMine={isMine}
-        isActive={activeAudioAttachmentId === attachment.id}
-        onActiveChange={onAudioActiveChange}
-        onDownload={onDownload}
-      />
+      <View>
+        <AudioMessagePlayer
+          attachment={attachment}
+          isMine={isMine}
+          isActive={activeAudioAttachmentId === attachment.id}
+          onActiveChange={onAudioActiveChange}
+          onDownload={onDownload}
+        />
+        {attachment.url ? <VoiceNoteTranscript attachmentId={attachment.id} /> : null}
+      </View>
     );
   }
 
