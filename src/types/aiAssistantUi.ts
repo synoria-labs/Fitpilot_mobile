@@ -264,7 +264,7 @@ export type HealthTrendPropsV1 = {
   unit: HealthUnitV1;
   range: HealthRangeV1;
   /** Days with a value, oldest first. */
-  points: Array<{ date: string; value: number }>;
+  points: { date: string; value: number }[];
   days: number;
   days_with_data: number;
   average: number;

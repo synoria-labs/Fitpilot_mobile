@@ -12,21 +12,21 @@ export type AiAssistantHealthCategory = 'activity' | 'sleep' | 'heart';
 
 export type AiAssistantHealthConsent = {
   textVersion: number;
-  categories: Array<{
+  categories: {
     category: AiAssistantHealthCategory;
     granted: boolean;
     grantedAt: string | null;
-  }>;
+  }[];
   hasHealthData: boolean;
 };
 
-export const AI_ASSISTANT_HEALTH_CATEGORIES: ReadonlyArray<{
+export const AI_ASSISTANT_HEALTH_CATEGORIES: readonly {
   category: AiAssistantHealthCategory;
   title: string;
   detail: string;
   /** Used in the confirmation: "¿Dejar que el asistente lea tu actividad?". */
   object: string;
-}> = [
+}[] = [
   {
     category: 'activity',
     title: 'Actividad',
