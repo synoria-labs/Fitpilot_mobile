@@ -10,6 +10,7 @@ export default function AiAssistantLayout() {
         <Stack.Screen name="[conversationId]" />
         <Stack.Screen name="memory" />
         <Stack.Screen name="shares" />
+        <Stack.Screen name="health" />
       </Stack>
     </ProtectedRoute>
   );
