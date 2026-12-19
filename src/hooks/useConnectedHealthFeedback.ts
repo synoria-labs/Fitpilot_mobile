@@ -174,9 +174,19 @@ export function useConnectedHealthFeedback({
   const [syncError, setSyncError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const isMountedRef = useRef(true);
-  const summaryRef = useRef<ConnectedHealthSummaryResponse | null>(null);
+  // Solo lo que dice el BACKEND, para decidir si toca subir. No vale el resumen fusionado: la
+  // lectura del dispositivo pone su `latest_sync` en "ahora" (para la etiqueta de frescura),
+  // así que con datos en el teléfono el backend parecía recién sincronizado siempre y el
+  // sync de fondo casi nunca corría. El entrenador y lo que calcula el backend (recuperación,
+  // recomendaciones) se quedaban días atrás aunque la app enseñara cifras al día.
+  const backendSummaryRef = useRef<ConnectedHealthSummaryResponse | null>(null);
   const hasHydratedRef = useRef(false);
   const isSyncingRef = useRef(false);
+
+  const applyBackendSummary = useCallback((next: ConnectedHealthSummaryResponse) => {
+    backendSummaryRef.current = next;
+    setBackendSummary(next);
+  }, []);
 
   // El resumen visible es la superposición de ambas fuentes. `readAtMs` va en la clave del
   // memo (y no `nowMs`) para que la marca de "última lectura" quede fija en el instante en
@@ -206,10 +216,6 @@ export function useConnectedHealthFeedback({
       isMountedRef.current = false;
     };
   }, []);
-
-  useEffect(() => {
-    summaryRef.current = summary;
-  }, [summary]);
 
   useEffect(() => {
     if (!enabled) {
@@ -264,7 +270,7 @@ export function useConnectedHealthFeedback({
         const nextSyncedSummary = withSuccessfulSyncTimestamp(refreshedSummary, syncResult);
 
         if (isMountedRef.current) {
-          setBackendSummary(nextSyncedSummary);
+          applyBackendSummary(nextSyncedSummary);
           markHydrated();
           setNowMs(Date.now());
         }
@@ -309,7 +315,7 @@ export function useConnectedHealthFeedback({
         }
       }
     },
-    [days, enabled, markHydrated, userId],
+    [applyBackendSummary, days, enabled, markHydrated, userId],
   );
 
   const load = useCallback(
@@ -329,7 +335,7 @@ export function useConnectedHealthFeedback({
       if (!hasHydratedRef.current && userId) {
         const cached = await readCachedConnectedHealthSummary(String(userId), days);
         if (cached && isMountedRef.current && !hasHydratedRef.current) {
-          setBackendSummary(cached);
+          applyBackendSummary(cached);
           markHydrated();
         }
       }
@@ -365,7 +371,7 @@ export function useConnectedHealthFeedback({
       setNowMs(loadedAtMs);
 
       if (summaryResult.status === 'fulfilled') {
-        setBackendSummary(summaryResult.value);
+        applyBackendSummary(summaryResult.value);
         markHydrated();
         if (userId) {
           void writeCachedConnectedHealthSummary(String(userId), days, summaryResult.value);
@@ -401,13 +407,22 @@ export function useConnectedHealthFeedback({
         nextAvailability?.available === true &&
         (nextPermissions?.granted.length ?? 0) > 0 &&
         loadedAtMs - lastBackgroundSyncAtMs >= autoSyncThrottleMs &&
-        shouldAutoSyncConnectedHealth(summaryRef.current, loadedAtMs);
+        shouldAutoSyncConnectedHealth(backendSummaryRef.current, loadedAtMs);
 
       if (shouldSyncQuietly) {
         await performSync({ ensureAuthorization: false, silent: true });
       }
     },
-    [autoSync, autoSyncThrottleMs, days, enabled, markHydrated, performSync, userId],
+    [
+      applyBackendSummary,
+      autoSync,
+      autoSyncThrottleMs,
+      days,
+      enabled,
+      markHydrated,
+      performSync,
+      userId,
+    ],
   );
 
   /**
@@ -527,7 +542,7 @@ export function useConnectedHealthFeedback({
       return;
     }
 
-    if (!shouldAutoSyncConnectedHealth(summaryRef.current, checkedAtMs)) {
+    if (!shouldAutoSyncConnectedHealth(backendSummaryRef.current, checkedAtMs)) {
       return;
     }
 
@@ -556,8 +571,12 @@ export function useConnectedHealthFeedback({
     const isAvailable = availability?.available === true;
     const isStale =
       foregroundSyncMaxAgeMs != null
-        ? isConnectedHealthSyncOlderThan(summaryRef.current, foregroundSyncMaxAgeMs, checkedAtMs)
-        : shouldAutoSyncConnectedHealth(summaryRef.current, checkedAtMs);
+        ? isConnectedHealthSyncOlderThan(
+            backendSummaryRef.current,
+            foregroundSyncMaxAgeMs,
+            checkedAtMs,
+          )
+        : shouldAutoSyncConnectedHealth(backendSummaryRef.current, checkedAtMs);
     const isThrottled = checkedAtMs - lastBackgroundSyncAtMs < autoSyncThrottleMs;
 
     // Preguntar por cambios cuesta una llamada; subir treinta días cuesta unas cuantas. Si
