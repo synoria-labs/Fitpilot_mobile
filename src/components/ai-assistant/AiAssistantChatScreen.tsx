@@ -258,21 +258,11 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
         onAiBadgePress={showFullNotice}
         right={
           isServer ? (
-            <View style={styles.headerActions}>
-              {canCall ? (
-                <ChatHeaderButton
-                  icon="call-outline"
-                  label="Llamar al asistente"
-                  onPress={handleCall}
-                  disabled={isSending}
-                />
-              ) : null}
-              <ChatHeaderButton
-                icon="ellipsis-horizontal"
-                label="Opciones de la conversación"
-                onPress={handleMenu}
-              />
-            </View>
+            <ChatHeaderButton
+              icon="ellipsis-horizontal"
+              label="Opciones de la conversación"
+              onPress={handleMenu}
+            />
           ) : (
             <ChatHeaderButton
               icon="trash-outline"
@@ -393,6 +383,7 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
           disabled={isSending || !isHydrated}
           onSend={(text) => void send(text)}
           bottomPadding={composerBottomPadding}
+          onLiveVoice={canCall ? handleCall : undefined}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>
@@ -403,7 +394,6 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
   const aurora = getAuroraTokens(theme.isDark);
   return StyleSheet.create({
     flex: { flex: 1 },
-    headerActions: { flexDirection: 'row', alignItems: 'center' },
     safeArea: { flex: 1, backgroundColor: aurora.ground },
     listContent: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 12, flexGrow: 1 },
     disclaimer: {
