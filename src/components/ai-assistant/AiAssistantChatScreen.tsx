@@ -31,6 +31,7 @@ import {
 } from './AiAssistantConversationMenu';
 import { AiAssistantAnswerActions } from './AiAssistantAnswerActions';
 import { AiAssistantComposer } from './AiAssistantComposer';
+import { useAiAssistantLiveStatus } from '../../hooks/useAiAssistantLiveStatus';
 import { useAuthStore } from '../../store/authStore';
 import { useAiAssistantStore } from '../../store/aiAssistantStore';
 import { useAppTheme, useThemedStyles } from '../../theme';
@@ -83,6 +84,15 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
   );
   const isServer = conversationId !== undefined;
   const composerBottomPadding = useChatComposerBottomPadding();
+  // Calls need a conversation kept on the server, for their transcript.
+  const liveStatus = useAiAssistantLiveStatus(isServer && mode === 'server');
+  const canCall = isServer && mode === 'server' && liveStatus.enabled;
+  const handleCall = useCallback(() => {
+    router.push({
+      pathname: '/ai-assistant/call',
+      params: { conversationId: activeConversationId ?? 'new' },
+    });
+  }, [activeConversationId]);
 
   const listRef = useRef<FlatList<AiAssistantMessage>>(null);
 
@@ -373,6 +383,7 @@ export function AiAssistantChatScreen({ conversationId }: Props) {
           disabled={isSending || !isHydrated}
           onSend={(text) => void send(text)}
           bottomPadding={composerBottomPadding}
+          onLiveVoice={canCall ? handleCall : undefined}
         />
       </KeyboardAvoidingView>
     </SafeAreaView>

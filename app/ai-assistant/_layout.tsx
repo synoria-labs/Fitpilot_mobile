@@ -26,6 +26,11 @@ export default function AiAssistantLayout() {
           <Stack.Screen name="shares" />
           <Stack.Screen name="health" />
           <Stack.Screen name="privacy" />
+          {/* A call keeps the screen: no swipe back that would hang up by accident. */}
+          <Stack.Screen
+            name="call"
+            options={{ presentation: 'fullScreenModal', animation: 'fade', gestureEnabled: false }}
+          />
         </Stack>
       </AiAssistantDoor>
     </ProtectedRoute>
