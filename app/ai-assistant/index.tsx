@@ -137,6 +137,13 @@ function ConversationList() {
             >
               <Text style={styles.link}>Datos de salud que puede leer</Text>
             </Pressable>
+            <Pressable
+              onPress={() => router.push('/ai-assistant/privacy')}
+              accessibilityRole="button"
+              hitSlop={6}
+            >
+              <Text style={styles.link}>Privacidad y permiso del asistente</Text>
+            </Pressable>
             {errorMessage ? <Text style={styles.error}>{errorMessage}</Text> : null}
           </View>
         }

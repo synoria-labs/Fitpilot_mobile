@@ -241,3 +241,36 @@ la base `fitpilot_dev`, con una cuenta de cliente real iniciada por el usuario.
   aviso y Metro no registró ningún «permits close»; antes había uno por respuesta (6).
 - Pendiente para cuando se reinicie la cuota (00:00 UTC): la respuesta real del modelo con
   el nuevo contexto de entrenamiento y una respuesta `done` completa sin aviso.
+
+## 2026-12-19 · Llamada en vivo con cámara (Gemini Live)
+
+- Backend (`feat/copilot-live-call`): `GET /ai-assistant/live/status`, `POST /session` (token
+  efímero de un uso con el setup fijado en el servidor), `POST /tool` (herramientas de solo
+  lectura del chat) y `POST /end` (uso y transcripción a la conversación). Apagado salvo
+  `AI_ASSISTANT_LIVE_ENABLED=true`. Sin cambios de esquema ni migraciones.
+- App (`feat/copilot-live-call`): pantalla `app/ai-assistant/call.tsx`, botón de teléfono en
+  el chat del copiloto, conexión WebSocket con reconexión por `goAway`, micrófono y bocina con
+  `react-native-audio-api` (build nativa nueva), una foto por segundo de `expo-camera`.
+- Modelo: `gemini-3.8-live`. `gemini-3.1-flash-live-preview` tenía su retiro más temprano el
+  17-nov-2026 según la tabla de deprecaciones de Google.
+- Detalle y variables en [README.md](./README.md#llamada-en-vivo-con-cámara-gemini-live).
+
+## 2026-12-20 · Permiso del copiloto en el onboarding
+
+Rama `feat/copilot-onboarding` (app) y `feat/copilot-consent-onboarding` (backend).
+
+### Flujo desde la instalación
+
+`index` → `login`/`register` → `onboarding` (6 pasos) → `health-setup` (Salud conectada) →
+**`copilot-setup` (nuevo)** → pestañas. Cada paso ya hecho en este teléfono se salta.
+
+### Qué se agregó
+
+- **Backend:** tabla `ai_assistant_consents` (migración `20261220190000`), `GET /ai-assistant/status`
+  (`available`, `provider`, `consent`) y `PUT /ai-assistant/consent`. `POST /chat` y `/chat/stream`
+  responden `403 AI_ASSISTANT_CONSENT_REQUIRED` sin un permiso vigente.
+- **App:** pantalla `copilot-setup` al final del onboarding con el texto del permiso (borrador
+  pendiente de revisión legal), casilla sin marcar y, si conectó Salud, los grupos de salud
+  opcionales. «Ahora no» sigue a la app. La puerta de `/ai-assistant` pide el permiso si falta y
+  dice si el asistente está apagado. Nueva pantalla `ai-assistant/privacy` para ver y retirar.
+- Sin respuesta de `/status` (backend viejo o sin conexión) la app no detiene al cliente.

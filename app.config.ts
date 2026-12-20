@@ -177,6 +177,17 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         },
       ],
       [
+        // Live calls with the copilot: microphone PCM and playback of Gemini's voice.
+        // Calls run only in the foreground, so no background audio or service.
+        'react-native-audio-api',
+        {
+          iosBackgroundMode: false,
+          androidForegroundService: false,
+          androidPermissions: ['android.permission.MODIFY_AUDIO_SETTINGS'],
+          enableFFmpeg: false,
+        },
+      ],
+      [
         'expo-notifications',
         {
           color: '#10b981',
