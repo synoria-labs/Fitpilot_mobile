@@ -46,6 +46,8 @@ import type {
 } from '../types/aiAssistant';
 import type { AiAssistantUiPart } from '../types/aiAssistantUi';
 import type { ApiError } from '../types';
+import { forgetAiAssistantStatus } from '../services/aiAssistantConsent';
+import { isAiAssistantConsentRequiredError } from '../utils/aiAssistantConsent';
 
 /**
  * local: one conversation kept on the phone, for a backend from before
@@ -323,6 +325,10 @@ export const useAiAssistantStore = create<AiAssistantState>((set, get) => {
     } catch (error) {
       if (epoch !== requestEpoch) {
         return;
+      }
+      // Revoked on another phone, or a new consent text: ask again next time.
+      if (isAiAssistantConsentRequiredError(error as ApiError)) {
+        forgetAiAssistantStatus();
       }
       const partialId = answerId;
       set((state) => {
