@@ -7,12 +7,15 @@ import { AI_ASSISTANT_MAX_MESSAGE_LENGTH } from '../../utils/aiAssistant';
 import { appendDictation } from '../../utils/transcription';
 import { useVoiceDictation } from '../../hooks/useVoiceDictation';
 import { useChatComposerBarStyle } from '../chat-kit';
+import { AiAssistantLiveVoiceIcon } from './AiAssistantLiveVoiceIcon';
 
 type Props = {
   disabled: boolean;
   onSend: (text: string) => void;
   /** Space under the bar: the home indicator while the keyboard is closed. */
   bottomPadding: number;
+  /** Opens the live voice conversation; without it the button isn't shown. */
+  onLiveVoice?: () => void;
 };
 
 const WAVE_BARS = [0.42, 0.76, 0.36, 0.92, 0.58, 1, 0.48, 0.84, 0.52, 0.88, 0.34, 0.72];
@@ -25,9 +28,16 @@ const formatDuration = (milliseconds: number) => {
 
 /**
  * The same glass bar as the care team chat. With an empty input the button
- * dictates: the note becomes text in the input, and only Send sends it.
+ * dictates: the note becomes text in the input, and only Send sends it. When
+ * the live voice conversation is available, its wave button sits right after
+ * dictation, and dictation steps back to an outlined button.
  */
-export const AiAssistantComposer: React.FC<Props> = ({ disabled, onSend, bottomPadding }) => {
+export const AiAssistantComposer: React.FC<Props> = ({
+  disabled,
+  onSend,
+  bottomPadding,
+  onLiveVoice,
+}) => {
   const [text, setText] = useState('');
   const styles = useThemedStyles(createStyles);
   const { theme } = useAppTheme();
@@ -134,21 +144,44 @@ export const AiAssistantComposer: React.FC<Props> = ({ disabled, onSend, bottomP
           <Ionicons name="arrow-up" size={20} color={aurora.onTone} />
         </Pressable>
       ) : (
-        <Pressable
-          onPress={() => void dictation.start()}
-          disabled={disabled}
-          accessibilityRole="button"
-          accessibilityLabel="Dictar mensaje"
-          accessibilityHint="Graba tu voz y la convierte en texto antes de enviarla"
-          accessibilityState={{ disabled }}
-          style={({ pressed }) => [
-            styles.sendButton,
-            disabled ? styles.sendButtonDisabled : null,
-            pressed ? styles.pressed : null,
-          ]}
-        >
-          <Ionicons name="mic-outline" size={22} color={aurora.onTone} />
-        </Pressable>
+        <>
+          <Pressable
+            onPress={() => void dictation.start()}
+            disabled={disabled}
+            accessibilityRole="button"
+            accessibilityLabel="Dictar mensaje"
+            accessibilityHint="Graba tu voz y la convierte en texto antes de enviarla"
+            accessibilityState={{ disabled }}
+            style={({ pressed }) => [
+              onLiveVoice ? styles.iconButton : styles.sendButton,
+              disabled ? styles.sendButtonDisabled : null,
+              pressed ? styles.pressed : null,
+            ]}
+          >
+            <Ionicons
+              name="mic-outline"
+              size={22}
+              color={onLiveVoice ? aurora.text : aurora.onTone}
+            />
+          </Pressable>
+          {onLiveVoice ? (
+            <Pressable
+              onPress={onLiveVoice}
+              disabled={disabled}
+              accessibilityRole="button"
+              accessibilityLabel="Conversación de voz"
+              accessibilityHint="Habla con el asistente en vivo; la conversación queda escrita en este chat"
+              accessibilityState={{ disabled }}
+              style={({ pressed }) => [
+                styles.liveVoiceButton,
+                disabled ? styles.sendButtonDisabled : null,
+                pressed ? styles.pressed : null,
+              ]}
+            >
+              <AiAssistantLiveVoiceIcon size={22} color={aurora.onTone} />
+            </Pressable>
+          ) : null}
+        </>
       )}
     </View>
   );
@@ -180,6 +213,14 @@ const createStyles = (theme: ReturnType<typeof useAppTheme>['theme']) => {
       alignItems: 'center',
       justifyContent: 'center',
       backgroundColor: aurora.tones.blue.tone,
+    },
+    liveVoiceButton: {
+      width: 44,
+      height: 44,
+      borderRadius: 22,
+      alignItems: 'center',
+      justifyContent: 'center',
+      backgroundColor: aurora.tones.violet.tone,
     },
     sendButtonDisabled: { opacity: 0.4 },
     pressed: { opacity: 0.85 },
