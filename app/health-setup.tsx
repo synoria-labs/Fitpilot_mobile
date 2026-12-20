@@ -116,7 +116,8 @@ export default function HealthSetupScreen() {
 
     await markConnectedHealthSetupHandledForInstallation(user.id);
     await refreshUser();
-    router.replace('/(tabs)');
+    // The start route sends the client on to the copilot's step, or to the tabs.
+    router.replace('/');
   }, [refreshUser, user?.id]);
 
   const handleConnect = async () => {
