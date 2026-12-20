@@ -255,3 +255,22 @@ la base `fitpilot_dev`, con una cuenta de cliente real iniciada por el usuario.
   17-nov-2026 según la tabla de deprecaciones de Google.
 - Detalle y variables en [README.md](./README.md#llamada-en-vivo-con-cámara-gemini-live).
 
+## 2026-12-20 · Permiso del copiloto en el onboarding
+
+Rama `feat/copilot-onboarding` (app) y `feat/copilot-consent-onboarding` (backend).
+
+### Flujo desde la instalación
+
+`index` → `login`/`register` → `onboarding` (6 pasos) → `health-setup` (Salud conectada) →
+**`copilot-setup` (nuevo)** → pestañas. Cada paso ya hecho en este teléfono se salta.
+
+### Qué se agregó
+
+- **Backend:** tabla `ai_assistant_consents` (migración `20261220190000`), `GET /ai-assistant/status`
+  (`available`, `provider`, `consent`) y `PUT /ai-assistant/consent`. `POST /chat` y `/chat/stream`
+  responden `403 AI_ASSISTANT_CONSENT_REQUIRED` sin un permiso vigente.
+- **App:** pantalla `copilot-setup` al final del onboarding con el texto del permiso (borrador
+  pendiente de revisión legal), casilla sin marcar y, si conectó Salud, los grupos de salud
+  opcionales. «Ahora no» sigue a la app. La puerta de `/ai-assistant` pide el permiso si falta y
+  dice si el asistente está apagado. Nueva pantalla `ai-assistant/privacy` para ver y retirar.
+- Sin respuesta de `/status` (backend viejo o sin conexión) la app no detiene al cliente.

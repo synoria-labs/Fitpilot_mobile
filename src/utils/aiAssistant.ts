@@ -152,6 +152,8 @@ export const describeAiAssistantError = (error: ApiError | undefined): string =>
       return 'Llegaste al límite diario de mensajes. Podrás volver a preguntar en unas horas.';
     case 'AI_ASSISTANT_QUOTA_EXHAUSTED':
       return 'El asistente alcanzó su límite de uso de hoy. Vuelve a intentarlo más tarde.';
+    case 'AI_ASSISTANT_CONSENT_REQUIRED':
+      return 'Para seguir, acepta el permiso del asistente en Asistente > Privacidad.';
     case 'AI_ASSISTANT_BUSY':
       return 'El asistente está saturado en este momento. Inténtalo de nuevo en unos minutos.';
     case 'OFFLINE':
