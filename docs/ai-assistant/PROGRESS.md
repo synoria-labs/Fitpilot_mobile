@@ -143,7 +143,7 @@ Quedan abiertos 4, 5, 6 y 10: ver *Pendientes para publicar* en [README.md](./RE
 
 ### Siguiente
 
-- Configurar Cloudflare y las variables en el stack de `fitpilot-vm` (ya no se usa Coolify);
+- Configurar Cloudflare y las variables en el stack de `fitpilot-vm2` (primario);
   fusionar a `main` para desplegar los dos backends (`deploy.sh` solo acepta `main`); probar con una
   cuenta de cliente y revisar los puntos de *Por validar con la primera llamada real*.
 - Resolver los pendientes para publicar (consentimiento, reportar, fuentes, interruptor).

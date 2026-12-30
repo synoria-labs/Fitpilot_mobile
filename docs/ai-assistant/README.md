@@ -139,16 +139,18 @@ Con el límite por usuario de 20 mensajes, unos 10–17 clientes muy activos ago
 Pasado el plan gratuito el costo sería ~$0.011 por 1,000 neuronas (~$0.0003 por mensaje típico)
 con Workers Paid.
 
-### Configuración (backend de nutrición, en `fitpilot-vm`)
+### Configuración (backend de nutrición, en `fitpilot-vm2` primario)
 
-El backend ya no corre en Coolify. Se despliega en `fitpilot-vm` con el workflow
+Se despliega en `fitpilot-vm2` (nodo primario) con el workflow
 `deploy-vm.yml` y el runner self-hosted, que llama a `~/fitpilot-stack/deploy.sh nutrition`.
 Ese script solo acepta commits que ya están en `main`, así que las ramas se despliegan al
 fusionarse. Las variables van en `/home/fitpilot/fitpilot-nutrition-backend/.env.production.local`
 (dueño `fitpilot`, permisos `600`; se edita con `sudo -u fitpilot`): es el `env_file` que añade
 `/home/fitpilot/fitpilot-stack/overrides/nutrition.yml`. `deploy.sh` recrea el contenedor con
-`docker compose up -d --build`, así que el siguiente despliegue toma las variables nuevas. Si el servicio también corre en `fitpilot-vm2`, las variables
-van en las dos, y el límite por usuario (en memoria) se aplica por separado en cada instancia.
+`docker compose up -d --build`, así que el siguiente despliegue toma las variables nuevas. Las variables se editan en el nodo primario; la réplica `fitpilot-vm` solo
+entra tras una inversión planificada (ver el runbook
+`docs/despliegue-produccion-ha.md` en Fitpilot_training_backend). El límite por
+usuario (en memoria) se aplica por instancia.
 
 | Variable | Obligatoria | Uso |
 | --- | --- | --- |
